@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "whisper-transcriber"
+version = "0.1.0"
+description = "Ditado local com Whisper e atalhos nativos do Wayland"
+requires-python = ">=3.11,<3.14"
+dependencies = ["PySide6>=6.8,<7", "numpy>=2,<3", "sounddevice>=0.5,<1", "dbus-next>=0.2.3,<1", "openai-whisper>=20250625", "torch>=2.7,<3"]
+
+[project.scripts]
+whisper-transcriber = "whisper_transcriber.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

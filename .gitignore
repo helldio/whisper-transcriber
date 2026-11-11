@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+.python/
+# Local tooling, credentials and runtime output
+.agents/
+.codex/
+.aws/
+.env
+.env.*
+*.log
