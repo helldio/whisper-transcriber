@@ -31,7 +31,7 @@ class Application:
         self.controls_pinned = False
         self.capsule = Capsule(self.toggle)
         self.transcript = Transcript(self.copy, self.show_preferences)
-        self.capsule.stacking.failed.connect(self.notify)
+        self.capsule.overlay.failed.connect(self.notify)
         self.text_input = None
         self.delivering = False
         self.preferences = None
@@ -51,8 +51,6 @@ class Application:
         menu = QMenu()
         self.status = menu.addAction("Preparing model…")
         self.status.setEnabled(False)
-        self.shortcut_status = menu.addAction("Waiting for shortcut…")
-        self.shortcut_status.setEnabled(False)
         menu.addSeparator()
         self.record_action = menu.addAction("Start recording", self.toggle)
         self.controls_action = menu.addAction("Keep controls visible")
@@ -68,7 +66,7 @@ class Application:
         self.menu = menu
         menu.aboutToShow.connect(self.update_menu)
         self.capsule.menu_requested.connect(menu.popup)
-        self.tray.setToolTip("Whisper Transcriber")
+        self.tray.setToolTip("Whisper Transcriber\nWaiting for system shortcuts…")
         self.tray.activated.connect(self.tray_clicked)
         self.tray.show()
         app.aboutToQuit.connect(self.close)
@@ -86,6 +84,8 @@ class Application:
         self.engine.loaded.connect(self.loaded)
         self.engine.result.connect(self.result)
         self.engine.failed.connect(self.error)
+        self.engine.formatting.connect(self.formatting)
+        self.engine.formatting_failed.connect(self.notify)
         self.connect_shortcuts()
         self.configure_text_input()
         self.show_startup()
@@ -103,6 +103,8 @@ class Application:
 
     def shortcuts_changed(self, bindings):
         self.shortcut_bindings = bindings
+        if not bindings:
+            self.tray.setToolTip("Whisper Transcriber\nWaiting for system shortcuts…")
         if self.shortcut_dialog:
             self.shortcut_dialog.set_bindings(bindings)
 
@@ -238,11 +240,11 @@ class Application:
 
     def shortcut_ready(self, text):
         logging.info("Shortcut registered: %s", text)
-        self.shortcut_status.setText(f"Shortcut: {text}")
+        self.tray.setToolTip("Whisper Transcriber\n" + text.replace(" · ", "\n"))
 
     def shortcut_error(self, text):
         logging.warning("%s", text)
-        self.shortcut_status.setText("Shortcuts need attention — open Shortcuts…")
+        self.tray.setToolTip("Whisper Transcriber\nShortcuts need attention — open Shortcuts…")
         if self.shortcut_dialog:
             self.shortcut_dialog.set_error(text)
         self.notify(text + ". You can record from the tray menu.")
@@ -330,6 +332,10 @@ class Application:
             elif time.monotonic() - self.started_at >= self.settings.max_seconds:
                 self.stop()
 
+    def formatting(self):
+        self.refresh_transcription("Formatting with Ollama…")
+        self.capsule.display("Formatting…")
+
     def result(self, text):
         self.busy = False
         if text:
@@ -395,6 +401,11 @@ class Application:
         elif not self.recording and not self.busy and QSystemTrayIcon.isSystemTrayAvailable():
             self.capsule.hide()
 
+    def toggle_controls(self):
+        # Active indicators stay visible; only their idle pin state changes.
+        shown = self.controls_pinned if self.recording or self.busy else self.capsule.isVisible()
+        self.set_controls_pinned(not shown)
+
     def show_transcription(self):
         self.controls_pinned = True
         self.hide_timer.stop()
@@ -435,16 +446,19 @@ class Application:
         self.saved_settings = settings
         self.settings.tray_click_action = settings.tray_click_action
         self.settings.output_mode = settings.output_mode
+        self.settings.ollama_enabled = settings.ollama_enabled
+        self.settings.ollama_model = settings.ollama_model
+        self.settings.ollama_prompt = settings.ollama_prompt
         if not self.preview:
             self.configure_text_input()
-        self.notify("Preferences saved. Text output and tray click updated; restart to apply other changes.")
+        self.notify("Preferences saved. Text delivery and tray click settings are active. Restart to apply recognition, recording, and startup view changes.")
 
     def tray_clicked(self, reason):
         if reason == QSystemTrayIcon.Trigger:
             if self.settings.tray_click_action == "record":
                 self.toggle()
             elif self.settings.tray_click_action == "transcription":
-                self.show_transcription()
+                self.toggle_controls()
             else:
                 self.show_preferences()
 

@@ -7,6 +7,7 @@ Local dictation for Linux/Wayland, with an English interface and a focus on KDE 
 - Translucent capsule with real-time audio levels.
 - Discreet dictation capsule with Start/Stop, without taking focus from your text field.
 - Text copied or typed into the focused application, without saving audio to disk.
+- Optional transcript cleanup through an installed local Ollama model before delivery.
 - Automatic startup at login and preferences accessible from the tray.
 
 ![Recording indicator](artifacts/capsule.png)
@@ -16,7 +17,7 @@ Local dictation for Linux/Wayland, with an English interface and a focus on KDE 
 On CachyOS/Arch:
 
 ```sh
-sudo pacman -S uv ffmpeg wl-clipboard portaudio xdg-desktop-portal-kde
+sudo pacman -S uv ffmpeg wl-clipboard portaudio xdg-desktop-portal-kde layer-shell-qt
 ./scripts/install.sh
 .venv/bin/whisper-transcriber
 ```
@@ -34,4 +35,4 @@ The first model load downloads the weights. Confirm the shortcut in the KDE dial
 - [Completed validation and pending checks](docs/validation.md)
 - [Agent guidelines](AGENTS.md)
 
-Super alone depends on compositor support. Wayland also controls capsule placement and whether it stays above other windows. Text is produced after recording; there is no incremental transcription. Direct typing requires system keyboard permission, which is remembered between launches when the desktop grants persistent authorization.
+Super alone depends on compositor support. On KDE/Wayland the capsule uses a native overlay with keyboard focus disabled. Other compositors control placement and stacking. Text is produced after recording; there is no incremental transcription. Direct typing requires system keyboard permission, which is remembered between launches when the desktop grants persistent authorization.

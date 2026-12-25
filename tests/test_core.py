@@ -69,7 +69,10 @@ class SettingsTests(unittest.TestCase):
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.json"
-            settings = Settings(prompt="Zoë, NVIDIA", hold_ms=500, tray_click_action="record", startup_mode="transcription", output_mode="type")
+            settings = Settings(prompt="Zoë, NVIDIA", hold_ms=500, tray_click_action="record",
+                                startup_mode="transcription", output_mode="type",
+                                ollama_enabled=True, ollama_model="local:latest",
+                                ollama_prompt="Preserve the speaker’s tone.\nUse short paragraphs.")
             settings.save(path)
             self.assertEqual(settings, Settings.load(path))
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
@@ -88,6 +91,12 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(settings.language, "pt")
             self.assertEqual(settings.startup_mode, "minimized")
             self.assertEqual(settings.output_mode, "type")
+            self.assertFalse(settings.ollama_enabled)
+            self.assertEqual(settings.ollama_prompt, Settings().ollama_prompt)
+
+    def test_enabled_formatter_requires_a_model(self):
+        with self.assertRaisesRegex(ValueError, "installed Ollama model"):
+            Settings(ollama_enabled=True, ollama_model=" ").validate()
 
 
 if __name__ == "__main__":

@@ -32,7 +32,7 @@ Install `wl-clipboard` and check that `wl-copy` is in the application's PATH. Wh
 
 ## Unexpected capsule placement
 
-Wayland allows the compositor to decide placement and stacking. Qt flags do not guarantee an overlay or exact position. A KDE window rule may help. The implemented transparency does not provide background blur.
+On KDE/Wayland the overlay starts near the bottom of the screen. Drag its waveform or status area and release to move it. Other Wayland compositors decide placement and stacking.
 
 ## Model loading is slow or fails
 
@@ -45,10 +45,9 @@ The first load downloads large weights. Check the connection and available space
 Operational logs record state and errors, not normal transcript text. Before sharing logs, check whether error messages contain paths or other local information.
 
 
-## Dictation controls take keyboard focus
+## Dictation overlay is unavailable
 
-On KDE/Wayland the capsule prepares a temporary, process-scoped KWin focus guard before showing. Clicking Start/Stop restores the immediately preceding active window. An error from this integration leaves the capsule hidden; use the global shortcut or tray, and verify that `qdbus6` and the KDE session bus are available. Preferences, Shortcuts, and Last transcript are ordinary dialogs: return to the target text field before dictating. The app refuses to type into its own focused windows and retains the last result for recovery.
-
+On KDE/Wayland install a compatible `layer-shell-qt` package and restart the app. If the module cannot load, the capsule stays hidden and the global shortcut and tray can still start or stop dictation. Preferences, Shortcuts, and Last transcript accept keyboard focus. Return to the target text field before dictating.
 
 ## Keyboard permission appears at every launch
 

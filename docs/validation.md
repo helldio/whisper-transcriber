@@ -122,3 +122,41 @@ Run the tests and synthetic check as described in [Development](development.md).
 - Inspected the preview controller with Qt offscreen at 960 × 680 and 720 × 480. All preference fields fit without vertical scrolling at the default size; smaller windows scroll with Save/Cancel visible. Inspected the shared context menu as well.
 - Preview artifacts: `artifacts/preferences-ux.png` and `artifacts/context-menu.png`. Audio device enumeration stalled in this environment; visual inspection substituted an empty device list. No microphone capture or model loading occurred.
 - This is offscreen visual and automated validation, not compositor validation. The new popup's real KDE/Wayland focus, placement, and keyboard navigation remain to be checked manually. No GPU test was run because inference did not change.
+
+### Tray toggle and compact menu follow-up
+
+- Tray click now toggles idle control visibility (including pending display), while active-operation indicators remain protected. The option is labeled “Toggle dictation controls”.
+- Shortcut assignments, waiting status, and errors moved from a disabled menu row to the tray tooltip. Assignments use separate lines.
+- All 74 tests passed; compilation, installer syntax, and diff whitespace checks passed. Updated offscreen preview artifacts and inspected the compact context menu. Real desktop tooltip rendering and popup focus remain manual validation items.
+
+## Native KDE/Wayland overlay — 2026-11-24
+
+- Tested on KDE/Wayland with KWin 6.8.2, LayerShellQt 6.8.2, and PySide6 6.12.0. The Wayland trace showed the capsule using the overlay layer with keyboard interactivity disabled on both shows. KWin reported the capsule stacked above a fullscreen Qt text field and inactive on both shows. The field kept keyboard focus through the overlay's display, position update, hide, and reappearance.
+- A position update reached KWin and was reused when the capsule reappeared. Automated tests cover drag-release handling, the Start/Stop button's focus policy, non-activating display, and hiding the capsule when the overlay module is unavailable.
+- All 73 automated tests passed. Source compilation, installer shell syntax, and diff whitespace checks passed. The capsule was also rendered and visually inspected through `--preview` offscreen. The compositor test used synthetic UI states. It did not use a microphone, physical hotkey, or real dictation. Other compositors and lock screens were outside this check.
+
+## Local Ollama formatting — 2026-11-24
+
+- Verified with an already installed 4.5B Qwen model on the local Ollama server. Synthetic Portuguese and English inputs kept their language and details while gaining punctuation and capitalization.
+- Ran the GPU smoke flow with formatting enabled. Whisper large-v3 transcribed synthetic English speech on the RTX 5090, and the formatted result returned through the normal result signal without a fallback warning.
+- All 78 automated tests passed, covering preference persistence, local-model selection, invalid formatting output, and original-text fallback. Source compilation, installer shell syntax, and diff whitespace checks passed.
+
+## Ollama preferences — 2026-11-29
+
+- All 81 automated tests passed with Qt offscreen and audio-device discovery stubbed. Tests covered editable model selection, an unavailable server, custom system prompts, resetting the prompt, and preference persistence.
+- Inspected the Preferences and Formatting prompt windows in `--preview` with simulated model discovery. Source compilation, installer shell syntax, and diff whitespace checks passed.
+- The execution sandbox blocked connections to the local Ollama socket. Live model discovery and formatting with the revised default prompt remain unverified.
+
+## Copyediting task and response validation — 2026-11-29
+
+- All 83 automated tests passed with Qt offscreen and audio-device discovery stubbed. Mocked Ollama replies covered dictated commands, normal corrections, malformed or incomplete results, and the original-text fallback through the inference worker.
+- The execution sandbox blocked connections to the local Ollama socket. Model behavior with the revised instructions and schema remains unverified.
+- Inspected the enabled controls in the offscreen `--preview` window with audio enumeration stubbed. This round exercised no microphone capture or physical text insertion into a focused Wayland application.
+
+## Parakeet Ultra feasibility test — 2026-12-05
+
+- Tested the standalone Moondream Photon 2.6.1 client with `moondream/parakeet-ultra` on the GeForce RTX 5090 using the project's Python 3.12.16 and PyTorch 2.11.0+cu128. Photon dependencies and downloaded weights were isolated in a temporary environment. CUDA was accessible outside the execution sandbox. Neither application inference nor preferences were changed.
+- The model loaded successfully in 34.3 seconds with the initial download and in 3.6 seconds with cached weights and `HF_HUB_OFFLINE=1`. The process used approximately 2.4–2.6 GiB of GPU memory during the first run, while the existing application remained running. Both raw mono float32 PCM at 48 kHz and in-memory WAV bytes worked. No microphone or external transcription service was used.
+- Compared the same four Brazilian Portuguese synthetic utterances (eSpeak NG, 9.7–50.1 seconds) with Parakeet Ultra using automatic language recognition and Whisper large-v3 using Portuguese, CUDA FP16, beam size 5, temperature zero, and no previous-text context. The word error rate ignores punctuation and case but counts spelling, accents, and number-format differences. The aggregate was 17/150 words (11.3%) for Ultra and 4/150 (2.7%) for Whisper. The three short utterances had 14/55 and 3/55 errors respectively; the long sample had 3/95 and 1/95 errors. Ultra returned the final sentence of the long sample in full.
+- Comparison-run inference times in sample order (9.7 s, 10.6 s, 10.3 s, 50.1 s) were 3.477, 0.083, 0.115, and 2.943 s for Ultra; 0.975, 0.449, 0.407, and 1.991 s for Whisper. Ultra's first run in a fresh process included initialization overhead, and its 50-second latency varied between 0.361 and 2.943 s across processes. Repeated identical audio can benefit from caching and is excluded from the comparison figures. These are individual measurements with other GPU workloads present, not a controlled performance benchmark.
+- This establishes standalone local compatibility, including audio longer than 30 seconds. The small synthetic sample does not establish accuracy on natural speech, and the application-level integration and full recording limit have not been tested.

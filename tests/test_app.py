@@ -73,10 +73,14 @@ class TrayClickTests(unittest.TestCase):
         controller = self.controller(settings=Settings(output_mode="clipboard"))
         controller.notify = Mock()
         controller.configure_text_input = Mock()
-        settings = Settings(output_mode="type")
+        settings = Settings(output_mode="type", ollama_enabled=True, ollama_model="local:latest",
+                            ollama_prompt="Preserve the speaker's tone.")
         with patch.object(settings, "save"):
             Application.save(controller, settings)
         self.assertEqual(controller.settings.output_mode, "type")
+        self.assertTrue(controller.settings.ollama_enabled)
+        self.assertEqual(controller.settings.ollama_model, "local:latest")
+        self.assertEqual(controller.settings.ollama_prompt, settings.ollama_prompt)
         controller.configure_text_input.assert_called_once_with()
 
 
@@ -262,3 +266,31 @@ class ControlsVisibilityTests(unittest.TestCase):
                             hide_timer=Mock(), capsule=Mock())
         Application.set_controls_pinned(c, False)
         c.capsule.hide.assert_not_called()
+
+
+class TrayControlsToggleTests(unittest.TestCase):
+    def test_tray_controls_action_routes_to_toggle(self):
+        c = SimpleNamespace(settings=Settings(tray_click_action="transcription"), toggle_controls=Mock())
+        Application.tray_clicked(c, QSystemTrayIcon.Trigger)
+        c.toggle_controls.assert_called_once_with()
+
+    def test_visibility_and_active_pin_toggle(self):
+        for visible, active, pinned, expected in (
+            (False, False, False, True),
+            (True, False, False, False),
+            (True, True, True, False),
+            (True, True, False, True),
+        ):
+            with self.subTest(visible=visible, active=active, pinned=pinned):
+                c = SimpleNamespace(capsule=Mock(), recording=active, busy=False,
+                                    controls_pinned=pinned, set_controls_pinned=Mock())
+                c.capsule.isVisible.return_value = visible
+                Application.toggle_controls(c)
+                c.set_controls_pinned.assert_called_once_with(expected)
+
+    def test_shortcut_status_moves_to_tooltip_including_errors(self):
+        c = SimpleNamespace(tray=Mock(), shortcut_dialog=None, notify=Mock())
+        Application.shortcut_ready(c, "Controls: Ctrl+Alt+D · Dictation: Ctrl+Alt+Space")
+        c.tray.setToolTip.assert_called_with("Whisper Transcriber\nControls: Ctrl+Alt+D\nDictation: Ctrl+Alt+Space")
+        Application.shortcut_error(c, "Service unavailable")
+        self.assertIn("Shortcuts need attention", c.tray.setToolTip.call_args.args[0])

@@ -2,12 +2,15 @@
 from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import QObject, Signal
 import numpy as np
+from .formatter import FormattingError, format_transcript
 
 
 class Engine(QObject):
     loaded = Signal(str)
     result = Signal(str)
     failed = Signal(str)
+    formatting = Signal()
+    formatting_failed = Signal(str)
 
     def __init__(self, settings):
         super().__init__()
@@ -37,9 +40,10 @@ class Engine(QObject):
             self.failed.emit(f"Could not load the model: {exc}")
 
     def transcribe(self, audio, rate):
-        self.pool.submit(self._transcribe, audio, rate)
+        ollama_model = self.settings.ollama_model if self.settings.ollama_enabled else ""
+        self.pool.submit(self._transcribe, audio, rate, ollama_model, self.settings.ollama_prompt)
 
-    def _transcribe(self, audio, rate):
+    def _transcribe(self, audio, rate, ollama_model, ollama_prompt):
         try:
             import torch
             import whisper
@@ -60,9 +64,17 @@ class Engine(QObject):
                     task="transcribe", fp16=self.settings.device == "cuda", beam_size=5,
                     temperature=0, condition_on_previous_text=False, verbose=None,
                     initial_prompt=self.settings.prompt or None)
-            self.result.emit(output["text"].strip())
+            text = output["text"].strip()
         except Exception as exc:
             self.failed.emit(f"Transcription failed: {exc}")
+            return
+        if text and ollama_model:
+            self.formatting.emit()
+            try:
+                text = format_transcript(text, ollama_model, ollama_prompt)
+            except FormattingError as exc:
+                self.formatting_failed.emit(f"{exc} Using the original transcript.")
+        self.result.emit(text)
 
     def close(self):
         self.pool.shutdown(wait=False, cancel_futures=True)

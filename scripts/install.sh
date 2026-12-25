@@ -7,7 +7,7 @@ if ! command -v uv >/dev/null; then
 fi
 for executable in ffmpeg wl-copy; do
   if ! command -v "$executable" >/dev/null; then
-    echo 'System dependencies: sudo pacman -S ffmpeg wl-clipboard portaudio xdg-desktop-portal-kde'
+    echo 'System dependencies: sudo pacman -S ffmpeg wl-clipboard portaudio xdg-desktop-portal-kde layer-shell-qt'
     exit 1
   fi
 done

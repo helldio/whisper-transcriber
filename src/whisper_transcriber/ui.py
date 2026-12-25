@@ -1,10 +1,11 @@
 import math
-from PySide6.QtCore import Qt, QRectF, QTimer, QEvent, Signal
+from PySide6.QtCore import Qt, QRectF, QTimer, QEvent, QThreadPool, Signal, Slot
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QLinearGradient
 from PySide6.QtWidgets import (QWidget, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QFormLayout, QComboBox,
-    QSpinBox, QLineEdit, QCheckBox, QDialogButtonBox, QTextEdit, QPushButton, QMessageBox, QScrollArea, QGroupBox)
+    QSpinBox, QLineEdit, QCheckBox, QDialogButtonBox, QTextEdit, QPlainTextEdit, QPushButton, QMessageBox, QScrollArea, QGroupBox)
 from .core import Settings
-from .stacking import KWinStacking
+from .formatter import DEFAULT_PROMPT, FormattingError, list_local_models
+from .overlay import CapsuleOverlay
 
 STYLE = '''
 QWidget { color: #e8edf7; font-size: 14px; }
@@ -13,7 +14,7 @@ QScrollBar:vertical { background: #1c2331; width: 10px; }
 QScrollBar::handle:vertical { background: #405965; min-height: 24px; border-radius: 4px; }
 QLabel#title { font-size: 26px; font-weight: 700; }
 QLabel#sub { color: #9aa8bd; }
-QLineEdit, QComboBox, QSpinBox, QTextEdit { background: #1c2331; border: 1px solid #303b4f;
+QLineEdit, QComboBox, QSpinBox, QTextEdit, QPlainTextEdit { background: #1c2331; border: 1px solid #303b4f;
  border-radius: 8px; padding: 8px; selection-background-color: #366e79; }
 QComboBox, QSpinBox { min-height: 22px; }
 QPushButton { background: #253a44; border: 1px solid #405965; border-radius: 8px; padding: 9px 16px; }
@@ -35,9 +36,8 @@ class Capsule(QWidget):
     def __init__(self, toggle):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus)
         self.setWindowTitle("Whisper · Recording indicator")
-        self.stacking = KWinStacking(self)
-        self.stacking.prepared.connect(self.show_pending)
-        self.pending_display = False
+        self.overlay = CapsuleOverlay(self)
+        self.drag_origin = None
         self.position_initialized = False
         self.setCursor(Qt.OpenHandCursor)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -68,29 +68,19 @@ class Capsule(QWidget):
     def display(self, label, recording=False):
         self.label = label
         self.recording = recording
-        if not self.position_initialized:
+        if not self.overlay.required and not self.position_initialized:
             area = self.screen().availableGeometry()
             self.move(area.center().x() - self.width() // 2, area.bottom() - self.height() - 36)
             self.position_initialized = True
-        self.pending_display = True
-        self.stacking.set_enabled(True)
-        # Install the compositor focus guard before mapping the Wayland surface.
-        if not self.stacking.command or self.stacking.plugin:
-            self.show_pending()
+        if not self.isVisible():
+            self.show()
         self.update()
 
-    def show_pending(self):
-        if self.pending_display:
-            self.pending_display = False
-            self.show()
-
-    def hide(self):
-        self.pending_display = False
-        super().hide()
-
-    def hideEvent(self, event):
-        self.pending_display = False
-        super().hideEvent(event)
+    def setVisible(self, visible):
+        if not visible:
+            self.drag_origin = None
+        if not visible or self.overlay.prepare():
+            super().setVisible(visible)
 
     def set_state(self, status, ready=False, recording=False, busy=False):
         self.active = recording or busy
@@ -105,12 +95,25 @@ class Capsule(QWidget):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton and not self.record.geometry().contains(event.position().toPoint()):
+            if self.overlay.layer is not None:
+                self.drag_origin = event.position().toPoint()
+                event.accept()
+                return
             handle = self.windowHandle()
             # Wayland requires the compositor to move the window using this pointer press.
             if handle is not None and handle.startSystemMove():
                 event.accept()
                 return
         super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self.drag_origin is not None and event.button() == Qt.LeftButton:
+            # Keep the surface stationary during the implicit Wayland pointer grab.
+            self.overlay.move_by(event.position().toPoint() - self.drag_origin)
+            self.drag_origin = None
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def closeEvent(self, event):
         if self.active:
@@ -155,13 +158,15 @@ class Capsule(QWidget):
 
 
 class Preferences(QDialog):
+    ollama_models_loaded = Signal(list, str)
+
     def __init__(self, settings, save, shortcuts, parent=None):
         super().__init__(parent)
         self.settings = settings
         self.setWindowTitle("Whisper · Preferences")
         self.setStyleSheet(STYLE)
         self.setMinimumWidth(680)
-        self.resize(960, 680)
+        self.resize(960, 730)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 28, 28, 28)
         title = QLabel("Preferences")
@@ -250,10 +255,41 @@ class Preferences(QDialog):
         self.output_mode.currentIndexChanged.connect(update_output_hint)
         update_output_hint()
         form.addRow(self.output_hint)
+        self.ollama_enabled = QCheckBox("Format transcript with Ollama")
+        self.ollama_enabled.setChecked(settings.ollama_enabled)
+        form.addRow(self.ollama_enabled)
+        self.ollama_model = QComboBox()
+        self.ollama_model.setEditable(True)
+        self.ollama_model.setInsertPolicy(QComboBox.NoInsert)
+        self.ollama_model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.ollama_model.lineEdit().setPlaceholderText("Select or enter a model")
+        self.ollama_model.setEditText(settings.ollama_model)
+        self.ollama_model.lineEdit().setCursorPosition(0)
+        self.ollama_model.editTextChanged.connect(self.ollama_model.setToolTip)
+        self.ollama_model.setToolTip(settings.ollama_model)
+        self.ollama_refresh = QPushButton("Refresh")
+        self.ollama_refresh.clicked.connect(self.refresh_ollama_models)
+        model_row = QHBoxLayout()
+        model_row.addWidget(self.ollama_model, 1)
+        model_row.addWidget(self.ollama_refresh)
+        form.addRow("Ollama model", model_row)
+        self.ollama_status = QLabel()
+        self.ollama_status.setObjectName("sub")
+        self.ollama_status.setWordWrap(True)
+        form.addRow(self.ollama_status)
+        self.ollama_prompt = settings.ollama_prompt.strip() or DEFAULT_PROMPT
+        prompt_button = QPushButton("Edit formatting prompt…")
+        prompt_button.clicked.connect(self.edit_ollama_prompt)
+        form.addRow(prompt_button)
+        for widget in (self.ollama_model, prompt_button):
+            widget.setEnabled(settings.ollama_enabled)
+            self.ollama_enabled.toggled.connect(widget.setEnabled)
+        self.ollama_models_loaded.connect(self.update_ollama_models, Qt.QueuedConnection)
+        self.refresh_ollama_models()
         form = section("Startup and tray", right)
         self.tray_click_action = QComboBox()
         self.tray_click_action.addItem("Open preferences", "preferences")
-        self.tray_click_action.addItem("Show dictation controls", "transcription")
+        self.tray_click_action.addItem("Toggle dictation controls", "transcription")
         self.tray_click_action.addItem("Start / stop recording", "record")
         self.tray_click_action.setCurrentIndex(self.tray_click_action.findData(settings.tray_click_action))
         form.addRow("Tray icon click", self.tray_click_action)
@@ -285,6 +321,56 @@ class Preferences(QDialog):
         self.prompt.setClearButtonEnabled(True)
         return self.prompt
 
+    def refresh_ollama_models(self):
+        self.ollama_refresh.setEnabled(False)
+        self.ollama_status.setText("Looking for installed Ollama models…")
+        models_loaded = self.ollama_models_loaded
+
+        def discover():
+            try:
+                models = list_local_models()
+            except FormattingError as exc:
+                models_loaded.emit([], str(exc))
+            else:
+                models_loaded.emit(models, "")
+
+        QThreadPool.globalInstance().start(discover)
+
+    @Slot(list, str)
+    def update_ollama_models(self, models, error):
+        current = self.ollama_model.currentText()
+        editor = self.ollama_model.lineEdit()
+        cursor = editor.cursorPosition()
+        self.ollama_model.clear()
+        self.ollama_model.addItems(models)
+        self.ollama_model.setCurrentIndex(self.ollama_model.findText(current))
+        self.ollama_model.setEditText(current)
+        editor.setCursorPosition(cursor)
+        status = error or ("Local Ollama models are available." if models else "No local Ollama models found.")
+        self.ollama_status.setText(status)
+        self.ollama_refresh.setEnabled(True)
+
+    def edit_ollama_prompt(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Whisper · Formatting prompt")
+        dialog.resize(640, 440)
+        layout = QVBoxLayout(dialog)
+        hint = QLabel("These instructions are sent to Ollama with each transcript.")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        editor = QPlainTextEdit(self.ollama_prompt)
+        editor.setAccessibleName("Formatting prompt")
+        layout.addWidget(editor, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        reset = buttons.addButton("Restore default", QDialogButtonBox.ResetRole)
+        reset.clicked.connect(lambda: editor.setPlainText(DEFAULT_PROMPT))
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() == QDialog.Accepted:
+            self.ollama_prompt = editor.toPlainText().strip() or DEFAULT_PROMPT
+        dialog.deleteLater()
+
     def persist(self, save):
         try:
             settings = Settings(model=self.model.currentData(), device=self.device.currentData(),
@@ -293,7 +379,8 @@ class Preferences(QDialog):
                 mode=self.settings.mode, hold_ms=self.settings.hold_ms, max_seconds=self.maximum.value(),
                 microphone=self.microphone.currentData(), prompt=self.prompt.text(), autostart=self.autostart.isChecked(),
                 tray_click_action=self.tray_click_action.currentData(), startup_mode=self.startup_mode.currentData(),
-                output_mode=self.output_mode.currentData())
+                output_mode=self.output_mode.currentData(), ollama_enabled=self.ollama_enabled.isChecked(),
+                ollama_model=self.ollama_model.currentText().strip(), ollama_prompt=self.ollama_prompt)
             save(settings.validate())
             self.accept()
         except Exception as exc:

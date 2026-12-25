@@ -3,6 +3,7 @@ from dataclasses import asdict, dataclass
 import json
 import os
 from pathlib import Path
+from .formatter import DEFAULT_PROMPT
 
 APP_ID = "io.github.whisper_transcriber"
 
@@ -28,6 +29,9 @@ class Settings:
     tray_click_action: str = "preferences"
     startup_mode: str = "minimized"
     output_mode: str = "type"
+    ollama_enabled: bool = False
+    ollama_model: str = ""
+    ollama_prompt: str = DEFAULT_PROMPT
 
     def validate(self):
         if self.model not in {"large-v3", "large-v3-turbo", "medium"}:
@@ -49,6 +53,11 @@ class Settings:
             raise ValueError("Invalid startup mode")
         if self.output_mode not in {"clipboard", "type"}:
             raise ValueError("Invalid text output mode")
+        if (type(self.ollama_enabled) is not bool or not isinstance(self.ollama_model, str)
+                or not isinstance(self.ollama_prompt, str)):
+            raise ValueError("Invalid Ollama settings")
+        if self.ollama_enabled and not self.ollama_model.strip():
+            raise ValueError("Enter the name of an installed Ollama model")
         return self
 
     @classmethod

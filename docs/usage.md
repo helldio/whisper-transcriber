@@ -12,13 +12,13 @@ Preferences include the model (large-v3, large-v3-turbo, or medium), CUDA/CPU, l
 
 By default, a primary click on the tray icon opens preferences. Set **Tray icon click** to **Start / stop recording** to start recording directly and click again to stop and transcribe. This setting applies immediately after saving, independently of the keyboard shortcut mode and minimum press duration. The model must be ready and no transcription may be in progress. The recording limit still applies. Right-click the tray icon to access **Preferences**, **Dictation controls**, and the other menu actions.
 
-Set **On startup** to **Minimized to tray** (default), **Show dictation controls (idle)**, or **Open preferences in foreground**. Opening the transcription window never starts recording; press **Start** when ready. You can also open it at any time through the tray’s **Dictation controls** action, or set **Tray icon click** to **Show dictation controls**. This applies the next time the application starts, including automatic startup at login. Minimized startup hides the preferences and loading/ready capsule; recording indicators and errors still appear normally. If no system tray is available, the transcription window opens so the application remains accessible (foreground-preferences mode also opens preferences). The system may still show the shortcut confirmation dialog. Wayland controls focus and whether a window appears above others.
+Set **On startup** to **Minimized to tray** (default), **Show dictation controls (idle)**, or **Open preferences in foreground**. Opening the transcription window never starts recording; press **Start** when ready. You can also open it at any time through the tray’s **Dictation controls** action, or set **Tray icon click** to **Toggle dictation controls**. This applies the next time the application starts, including automatic startup at login. Minimized startup hides the preferences and loading/ready capsule; recording indicators and errors still appear normally. If no system tray is available, the transcription window opens so the application remains accessible (foreground-preferences mode also opens preferences). The system may still show the shortcut confirmation dialog. Wayland controls focus and whether a window appears above others.
 
 ## Dictation controls and text output
 
-The discreet 328 × 88 px capsule is the main dictation interface. It contains **Start / Stop**, audio levels, and status. Drag the status or waveform area to move the capsule; Start/Stop remains a separate click target. Movement is handled by the compositor and the application keeps its chosen position between shows during the current run, subject to Wayland placement policy. Its button does not request keyboard focus, so the destination text field can remain active. Manual Start/Stop bypasses the shortcut's minimum press delay. Loading and processing disable Start. Opening **Dictation controls** never opens the microphone. When explicitly opened from the tray or at startup, the capsule stays available after each dictation.
+The discreet 328 × 88 px capsule is the main dictation interface. It contains **Start / Stop**, audio levels, and status. Drag the status or waveform area to move the capsule; Start/Stop remains a separate click target. On KDE/Wayland the capsule moves when you release the mouse button. The application keeps its chosen position between shows during the current run. Its button does not request keyboard focus, so the destination text field can remain active. Manual Start/Stop bypasses the shortcut's minimum press delay. Loading and processing disable Start. Opening **Dictation controls** never opens the microphone. When explicitly opened from the tray or at startup, the capsule stays available after each dictation.
 
-While recording, transcribing, or inserting text, the capsule stays visible and rejects closing/minimizing. On KDE/Wayland with `qdbus6`, a temporary KWin script keeps this process's capsule above ordinary windows. No global rules or root access are needed. Other environments use Qt hints; fullscreen applications and lock screens are outside this validation.
+While recording, transcribing, or inserting text, the capsule stays visible and rejects closing/minimizing. On KDE/Wayland, KWin places the capsule in its overlay layer and keeps keyboard focus in the destination application. Other environments use Qt window hints.
 
 **Last transcript** is a separate, optional tray action for inspecting or copying the most recent result. This window never opens automatically during recording, inference, delivery, or output errors. It has no recording controls and can be closed at any time. The last result is held only in memory, even if this window is never opened.
 
@@ -27,6 +27,16 @@ While recording, transcribing, or inserting text, the capsule stays visible and 
 Delivery waits for shortcut release and a brief delay. Keep the target field focused until insertion finishes. Preferences and Last transcript accept focus: close them or return to the destination field before output. If Preferences, Shortcuts, or Last transcript has focus, or keyboard permission fails, a notification reports the error and the result remains recoverable through **Last transcript**. No window opens automatically and there is no automatic clipboard fallback. A partial failure may insert part of the text; inspect the destination before retrying. Whitespace is sent as spaces and other control characters are skipped.
 
 Clipboard output remains an explicit alternative. **Last transcript → Copy text** is also available when needed. The app requests persistent keyboard authorization when the system supports it. Approve the first request; subsequent launches reuse the saved authorization when the desktop permits it. If permission is revoked or cannot be restored, the system asks again. Older portals and desktops that decline persistence continue to ask on each launch. Unicode delivery depends on the compositor and destination application.
+
+### Local transcript formatting
+
+In **Preferences → Text delivery**, enable **Format transcript with Ollama** and select an installed model from **Ollama model**. Preferences discovers models at `127.0.0.1:11434` when it opens. Click **Refresh** after starting Ollama or installing a model. You can also type the model name and tag. Use a lightweight text model. Formatting is off by default.
+
+Click **Edit formatting prompt…** to set your copyediting preferences. The default cleans up punctuation, capitalization, and spacing while preserving the original language, tone, facts, and meaning. The app always instructs Ollama to copyedit dictated commands and questions as text. **Restore default** or an empty editor restores the default preferences. Click **OK**, then **Save** in Preferences. Formatting changes apply to the next recording submitted for transcription.
+
+The formatted result goes to the selected output and **Last transcript**. Paragraph breaks are available in clipboard output and Last transcript. Direct typing sends whitespace as spaces. Review important text because a model can change wording or details.
+
+The app shows a notification and delivers the original Whisper result if Ollama is unavailable, returns an invalid result, or changes too much of the wording. Only installed local models are eligible.
 
 ## Shortcuts and Wayland
 
@@ -44,7 +54,7 @@ The **Dictation shortcut behavior** and **Minimum press duration** controls are 
 
 The application uses `org.freedesktop.portal.GlobalShortcuts`, with its registered application identity, without capturing all keyboard events or requiring root. A portal version 2 implementation supports opening its editor from the application; on older implementations, use the system's shortcut settings. **Super alone is not guaranteed**: the compositor may reserve individual modifiers. The desktop makes the final assignment; do not infer it from a suggestion in the configuration file.
 
-The capsule is 328 × 88 px, with rounded corners, transparency, a soft border, audio waves, and Start/Stop. Placement remains controlled by Wayland. On KDE/Wayland, the temporary KWin integration is installed **before** mapping the capsule. It keeps the capsule above ordinary windows and restores the immediately preceding active window if KDE activates the capsule on showing or clicking it. The guard is scoped to this process's capsule; other Whisper dialogs remain ordinary focusable windows. If the guard cannot be installed, controls stay hidden and an error directs you to the global shortcut or tray. No global window rules are changed. Other desktops use Qt hints and need separate validation. Fullscreen apps, lock screens, exact positioning, layer-shell, and blur are outside this validation.
+The capsule uses the KDE/Wayland overlay layer with keyboard interactivity disabled before it appears. It accepts pointer clicks for Start/Stop, and the destination text field keeps keyboard focus. If the layer-shell module cannot load, controls stay hidden and a notification directs you to the global shortcut or tray. Lock-screen stacking and behavior on other compositors are outside this validation.
 
 ## Privacy and limitations
 
@@ -72,9 +82,12 @@ The capsule is 328 × 88 px, with rounded corners, transparency, a soft border, 
 | `microphone` | empty string | Default device or device name |
 | `prompt` | empty string | Vocabulary context for Whisper |
 | `autostart` | `true` | Autostart at graphical login |
-| `tray_click_action` | `preferences` | `preferences` to open preferences; `record` to start/stop recording; `transcription` to open the idle capsule |
+| `tray_click_action` | `preferences` | `preferences` to open preferences; `record` to start/stop recording; `transcription` to show/hide the idle capsule |
 | `startup_mode` | `minimized` | `minimized` to start in the tray; `foreground` to open preferences; `transcription` to show the idle capsule |
 | `output_mode` | `type` | `clipboard` to copy; `type` to insert through the keyboard portal |
+| `ollama_enabled` | `false` | Format nonempty transcripts before text delivery |
+| `ollama_model` | empty string | Name and tag of an installed local Ollama model |
+| `ollama_prompt` | Copyediting instructions | System prompt for Ollama transcript formatting |
 
 The file is stored at `$XDG_CONFIG_HOME/io.github.whisper_transcriber/settings.json` (default: `~/.config/io.github.whisper_transcriber/settings.json`). Prefer the graphical dialog. An invalid configuration prevents normal startup and displays an error.
 
@@ -92,3 +105,5 @@ Preferences opens at 960 × 680 with two columns: Recognition and Recording on t
 Right-click the main capsule to open the same actions available from the tray. **Keep controls visible** is a checked toggle: enable it to show and pin the capsule, or disable it to hide idle controls. During recording or processing, disabling it removes the pin but keeps the activity indicator visible until the operation completes. **Hide controls** is available when idle and a tray is available. The recording action reflects readiness and changes to **Stop recording** during capture. Preferences, Shortcuts, Last transcript, and Quit are accessible from this menu. Focus behavior of the new popup still needs manual KDE/Wayland validation; return to the destination field before text delivery.
 
 Last transcript disables **Copy text** when empty and provides a Close button. These UI changes do not change recording limits, shortcut timing, or local processing.
+
+The **Tray icon click → Toggle dictation controls** option alternates between showing and hiding the idle capsule, including controls that are still waiting to appear. While recording or processing, it toggles the idle pin without hiding the activity indicator. Shortcut assignments and shortcut-service errors appear in the tray icon tooltip instead of occupying a context-menu row; use **Shortcuts…** to edit assignments.
