@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 helldio
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Authorization persistence with synthetic tokens and isolated state files."""
 import json
 from pathlib import Path

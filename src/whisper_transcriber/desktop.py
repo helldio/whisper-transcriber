@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 helldio
+# SPDX-License-Identifier: GPL-3.0-only
+
 from pathlib import Path
 import sys
 from .core import APP_ID, xdg_home

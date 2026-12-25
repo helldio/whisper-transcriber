@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 helldio
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Integration check with synthetic English speech, without using the microphone."""
 import subprocess
 import sys

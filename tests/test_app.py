@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 helldio
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Tray activation tests without a microphone, model, or desktop session."""
 from types import SimpleNamespace
 import unittest

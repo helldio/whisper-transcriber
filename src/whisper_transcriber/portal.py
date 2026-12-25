@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 helldio
+# SPDX-License-Identifier: GPL-3.0-only
+
 """GlobalShortcuts portal; all D-Bus work stays on its own asyncio thread."""
 import asyncio
 import threading

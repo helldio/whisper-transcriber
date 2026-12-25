@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 helldio
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Configuration and shortcut semantics, independent of the desktop toolkit."""
 from dataclasses import asdict, dataclass
 import json

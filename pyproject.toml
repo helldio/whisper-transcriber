@@ -6,6 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "whisper-transcriber"
 version = "0.1.0"
 description = "Local dictation with Whisper and native Wayland shortcuts"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 requires-python = ">=3.11,<3.14"
 dependencies = ["PySide6>=6.8,<7", "numpy>=2,<3", "sounddevice>=0.5,<1", "dbus-next>=0.2.3,<1", "openai-whisper>=20250625", "torch>=2.7,<3"]
 

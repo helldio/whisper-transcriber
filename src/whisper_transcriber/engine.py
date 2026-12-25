@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 helldio
+# SPDX-License-Identifier: GPL-3.0-only
+
 """One persistent model, serialized inference, no cloud APIs or audio files."""
 from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import QObject, Signal

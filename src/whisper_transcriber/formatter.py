@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 helldio
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Optional transcript cleanup through an installed model on loopback."""
 from collections import Counter
 from contextlib import closing

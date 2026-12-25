@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 helldio
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Private portal authorization state, kept separate from user preferences."""
 import json
 from pathlib import Path

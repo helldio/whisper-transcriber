@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 helldio
+# SPDX-License-Identifier: GPL-3.0-only
+
 import math
 from PySide6.QtCore import Qt, QRectF, QTimer, QEvent, QThreadPool, Signal, Slot
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QLinearGradient
