@@ -48,3 +48,8 @@ Operational logs record state and errors, not normal transcript text. Before sha
 ## Dictation controls take keyboard focus
 
 On KDE/Wayland the capsule prepares a temporary, process-scoped KWin focus guard before showing. Clicking Start/Stop restores the immediately preceding active window. An error from this integration leaves the capsule hidden; use the global shortcut or tray, and verify that `qdbus6` and the KDE session bus are available. Preferences, Shortcuts, and Last transcript are ordinary dialogs: return to the target text field before dictating. The app refuses to type into its own focused windows and retains the last result for recovery.
+
+
+## Keyboard permission appears at every launch
+
+The first launch after updating to persistent authorization still needs approval. The app requests that the desktop remember keyboard access and saves its returned authorization privately. A desktop may decline persistence or ask again after revocation, an expired token, a backend change, or an unsuccessful restore. Check for a notification saying authorization could not be read or saved. Ensure the application's state directory is writable by your user. Do not attach `keyboard-permission.json` to bug reports. Older RemoteDesktop portals use a temporary session and cannot remember this permission through this mechanism.

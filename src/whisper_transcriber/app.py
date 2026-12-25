@@ -177,6 +177,7 @@ class Application:
         if self.settings.output_mode == "type" and self.text_input is None:
             from .portal import TextInput
             self.text_input = TextInput()
+            self.text_input.warning.connect(self.notify)
             self.text_input.ready.connect(self.typing_ready)
             self.text_input.failed.connect(self.typing_failed)
             self.text_input.completed.connect(self.typing_completed)

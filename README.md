@@ -34,4 +34,4 @@ The first model load downloads the weights. Confirm the shortcut in the KDE dial
 - [Completed validation and pending checks](docs/validation.md)
 - [Agent guidelines](AGENTS.md)
 
-Super alone depends on compositor support. Wayland also controls capsule placement and whether it stays above other windows. Text is produced after recording; there is no incremental transcription. Direct typing requires system keyboard permission.
+Super alone depends on compositor support. Wayland also controls capsule placement and whether it stays above other windows. Text is produced after recording; there is no incremental transcription. Direct typing requires system keyboard permission, which is remembered between launches when the desktop grants persistent authorization.

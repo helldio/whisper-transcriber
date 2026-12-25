@@ -26,7 +26,7 @@ While recording, transcribing, or inserting text, the capsule stays visible and 
 
 Delivery waits for shortcut release and a brief delay. Keep the target field focused until insertion finishes. Preferences and Last transcript accept focus: close them or return to the destination field before output. If Preferences, Shortcuts, or Last transcript has focus, or keyboard permission fails, a notification reports the error and the result remains recoverable through **Last transcript**. No window opens automatically and there is no automatic clipboard fallback. A partial failure may insert part of the text; inspect the destination before retrying. Whitespace is sent as spaces and other control characters are skipped.
 
-Clipboard output remains an explicit alternative. **Last transcript → Copy text** is also available when needed. Keyboard permission is requested each launch in direct typing mode. Unicode delivery depends on the compositor and destination application.
+Clipboard output remains an explicit alternative. **Last transcript → Copy text** is also available when needed. The app requests persistent keyboard authorization when the system supports it. Approve the first request; subsequent launches reuse the saved authorization when the desktop permits it. If permission is revoked or cannot be restored, the system asks again. Older portals and desktops that decline persistence continue to ask on each launch. Unicode delivery depends on the compositor and destination application.
 
 ## Shortcuts and Wayland
 
@@ -77,3 +77,10 @@ The capsule is 328 × 88 px, with rounded corners, transparency, a soft border, 
 | `output_mode` | `type` | `clipboard` to copy; `type` to insert through the keyboard portal |
 
 The file is stored at `$XDG_CONFIG_HOME/io.github.whisper_transcriber/settings.json` (default: `~/.config/io.github.whisper_transcriber/settings.json`). Prefer the graphical dialog. An invalid configuration prevents normal startup and displays an error.
+
+
+## Remembered keyboard authorization
+
+The application stores only the portal's private authorization token at `$XDG_STATE_HOME/io.github.whisper_transcriber/keyboard-permission.json` (normally `~/.local/state/io.github.whisper_transcriber/keyboard-permission.json`). It is separate from preferences, readable only by your user, and replaced after each successful authorization. It contains no recordings or transcripts. Do not share this file in bug reports.
+
+To make the application ask again, close it and remove this file before relaunching. Removing the local file forgets the saved authorization; it does not revoke a session that is already running. You can also revoke access using the desktop's permission controls where available. Saving ordinary preferences does not reset keyboard authorization. Persistent access still requests only keyboard control, without screen capture or pointer control.

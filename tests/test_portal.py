@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from dbus_next import MessageType, Variant
 from whisper_transcriber.portal import Shortcuts, IFACE
 
@@ -63,6 +63,9 @@ class TextInputTests(unittest.IsolatedAsyncioTestCase):
         from whisper_transcriber.portal import TextInput
         portal = TextInput()
         portal.connect_bus = AsyncMock()
+        portal.call = AsyncMock(return_value=SimpleNamespace(body=[Variant("u", 2)]))
+        portal.token_store = Mock()
+        portal.token_store.take.return_value = None
         portal.request = AsyncMock(side_effect=[
             {'session_handle': Variant('o', '/typing')}, {}, {'devices': Variant('u', 1)},
         ])
@@ -76,6 +79,9 @@ class TextInputTests(unittest.IsolatedAsyncioTestCase):
         from whisper_transcriber.portal import TextInput
         portal = TextInput()
         portal.connect_bus = AsyncMock()
+        portal.call = AsyncMock(return_value=SimpleNamespace(body=[Variant("u", 2)]))
+        portal.token_store = Mock()
+        portal.token_store.take.return_value = None
         portal.request = AsyncMock(side_effect=[
             {'session_handle': Variant('o', '/typing')}, {}, {'devices': Variant('u', 2)},
         ])

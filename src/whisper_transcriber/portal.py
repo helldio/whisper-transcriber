@@ -6,6 +6,7 @@ from dbus_next import Message, MessageType, Variant
 from dbus_next.aio import MessageBus
 from PySide6.QtCore import QObject, Signal
 from .core import APP_ID
+from .permissions import KeyboardPermission
 
 DEST = "org.freedesktop.portal.Desktop"
 PATH = "/org/freedesktop/portal/desktop"
@@ -221,22 +222,49 @@ class TextInput(Shortcuts):
     interface = "org.freedesktop.portal.RemoteDesktop"
     failure_label = "Direct typing unavailable"
     completed = Signal()
+    warning = Signal(str)
 
-    def __init__(self):
+    def __init__(self, token_store=None):
         super().__init__("")
         self.authorized = False
+        self.token_store = token_store if token_store is not None else KeyboardPermission()
+        self.permission_remembered = False
+        self.restore_attempted = False
 
     async def connect(self):
         await self.connect_bus()
+        version = await self.call(PATH, "org.freedesktop.DBus.Properties", "Get", "ss",
+                                  [self.interface, "version"])
+        persistent = version.body[0].value >= 2
+        options = {"types": Variant("u", 1)}
+        if persistent:
+            options["persist_mode"] = Variant("u", 2)
+            try:
+                token = self.token_store.take()
+            except (OSError, ValueError):
+                token = None
+                self.warning.emit("Saved keyboard permission could not be read. Allow keyboard access again when requested.")
+            if token:
+                options["restore_token"] = Variant("s", token)
+                self.restore_attempted = True
         data = await self.request("CreateSession", "a{sv}", [
             {"session_handle_token": Variant("s", "typing_" + uuid.uuid4().hex)}])
         self.session = data["session_handle"].value
-        await self.request("SelectDevices", "oa{sv}", [self.session, {"types": Variant("u", 1)}])
+        await self.request("SelectDevices", "oa{sv}", [self.session, options])
         data = await self.request("Start", "osa{sv}", [self.session, "", {}])
         if not data.get("devices") or not data["devices"].value & 1:
             raise RuntimeError("Keyboard permission was not granted")
+        token = data.get("restore_token") if persistent else None
+        if token and isinstance(token.value, str) and token.value:
+            try:
+                # The previous token is single-use; always save the replacement.
+                self.token_store.save(token.value)
+                self.permission_remembered = True
+            except OSError:
+                self.warning.emit("Keyboard access works, but its authorization could not be saved. The system may ask again next launch.")
         self.authorized = True
-        self.ready.emit("Direct typing ready")
+        self.ready.emit("Direct typing ready · authorization remembered" if self.permission_remembered
+                        else "Direct typing ready · the system may ask again next launch")
 
     def message(self, msg):
         if (msg.message_type == MessageType.SIGNAL
