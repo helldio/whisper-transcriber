@@ -1,33 +1,35 @@
-# Orientações para agentes
+# Agent guidelines
 
-## Contexto
+## Context
 
-Whisper Transcriber é um aplicativo Linux/Wayland de ditado local, com foco em KDE Plasma e GPUs NVIDIA modernas. A interface e a documentação para o usuário devem permanecer em português. Leia `README.md` e `docs/arquitetura.md` antes de modificar o comportamento.
+Whisper Transcriber is a local dictation application for Linux/Wayland, focused on KDE Plasma and modern NVIDIA GPUs. Keep the interface and user documentation in English. Read `README.md` and `docs/architecture.md` before changing behavior.
 
-## Estrutura
+English is the project's default language, regardless of the language used in prompts. Write project content, including interface text, documentation, code comments, and messages, in English unless explicitly instructed otherwise.
 
-- `src/whisper_transcriber/`: aplicação Python, interface Qt, áudio, inferência e portal.
-- `tests/`: testes unittest para lógica, áudio e integração simulada com o portal.
-- `scripts/install.sh`: ambiente Python, dependências CUDA e integração desktop.
-- `scripts/smoke_gpu.py`: teste integrado com voz sintética e GPU real.
-- `docs/`: documentação de instalação, uso, arquitetura, desenvolvimento e validação.
-- `artifacts/`: prévias visuais compartilháveis; não armazenar gravações pessoais.
+## Structure
 
-## Princípios de implementação
+- `src/whisper_transcriber/`: Python application, Qt interface, audio, inference, and portal.
+- `tests/`: unittest tests for logic, audio, and simulated portal integration.
+- `scripts/install.sh`: Python environment, CUDA dependencies, and desktop integration.
+- `scripts/smoke_gpu.py`: integration check with synthetic speech and a real GPU.
+- `docs/`: installation, usage, architecture, development, and validation documentation.
+- `artifacts/`: shareable visual previews; do not store personal recordings.
 
-- Preserve processamento local. Não envie áudio ou transcrições para serviços externos.
-- Mantenha callbacks de áudio curtos e inferência fora da thread da interface.
-- Use GlobalShortcuts e a identidade registrada no portal; não capture todas as teclas nem adicione exigência de root para o funcionamento cotidiano.
-- Não prometa suporte a Super isolada, posicionamento exato, sobreposição ou blur sem validação no compositor.
-- Preserve pressão mínima, ignorar autorepeat, cancelamento por soltura antecipada e limite de gravação.
-- Não troque CUDA por CPU silenciosamente. Exponha erros úteis ao usuário.
-- Não grave áudio, transcrições ou contexto pessoal em arquivos de teste ou logs.
-- Atualize documentação e testes pertinentes quando mudar comportamento ou configuração.
-- Evite mudanças de dependências sem necessidade; o instalador de referência usa Python 3.12 e PyTorch CUDA 12.8.
+## Implementation principles
 
-## Verificação
+- Preserve local processing. Do not send audio or transcripts to external services.
+- Keep audio callbacks short and inference outside the UI thread.
+- Use GlobalShortcuts and the identity registered with the portal; do not capture all keys or require root for everyday use.
+- Do not promise support for Super alone, exact placement, overlays, or blur without compositor validation.
+- Preserve the minimum press duration, autorepeat suppression, early-release cancellation, and recording limit.
+- Never silently switch from CUDA to CPU. Show useful errors to the user.
+- Do not write audio, transcripts, or personal context to test files or logs.
+- Update relevant documentation and tests when changing behavior or configuration.
+- Avoid unnecessary dependency changes; the reference installer uses Python 3.12 and PyTorch CUDA 12.8.
 
-Use o ambiente do projeto quando disponível:
+## Verification
+
+Use the project environment when available:
 
 ```sh
 .venv/bin/python -m unittest discover -s tests -v
@@ -35,12 +37,12 @@ Use o ambiente do projeto quando disponível:
 bash -n scripts/install.sh
 ```
 
-O teste GPU é `.venv/bin/python scripts/smoke_gpu.py`; pode baixar pesos grandes e precisa de espeak-ng/ffmpeg. Execute quando houver mudança relevante na inferência ou necessidade de validar hardware. Não use o microfone real como teste automático; prefira a frase sintética.
+The GPU test is `.venv/bin/python scripts/smoke_gpu.py`; it may download large weights and needs espeak-ng/ffmpeg. Run it for relevant inference changes or hardware validation. Do not use the real microphone as an automatic test; prefer synthetic speech.
 
-Para interface, use `--preview` e inspecione a renderização. A prévia enumera fontes de áudio, mas não grava. Distinga a inspeção visual da validação manual no compositor. Restrições do ambiente podem ocultar GPU ou bloquear áudio; investigue antes de concluir que o hardware falhou.
+For the interface, use `--preview` and inspect the rendering. Preview enumerates audio sources but does not record. Distinguish visual inspection from manual compositor validation. Environment restrictions may hide the GPU or block audio; investigate before concluding that hardware failed.
 
-## Git e entrega
+## Git and delivery
 
-Não versione ambientes virtuais, interpretadores baixados, caches, pesos, credenciais, logs locais ou dados pessoais. Mantenha arquivos de código, testes, documentação e prévias relevantes. Antes de commitar, revise os arquivos preparados e `git diff --check`. Não altere arquivos externos ao projeto ou preferências do usuário sem relação com a tarefa solicitada.
+Do not commit virtual environments, downloaded interpreters, caches, weights, credentials, local logs, or personal data. Keep source code, tests, documentation, and relevant previews. Before committing, review staged files and run `git diff --check`. Do not change files outside the project or user preferences unrelated to the requested task.
 
-Registre o que foi alterado, os testes realizados e as limitações restantes. `docs/validacao.md` é um registro de evidências, não uma lista de capacidades presumidas.
+Record changes, tests performed, and remaining limitations. `docs/validation.md` is an evidence record, not a list of assumed capabilities.

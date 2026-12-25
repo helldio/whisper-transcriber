@@ -11,7 +11,7 @@ def desktop_entry():
     return f'''[Desktop Entry]
 Type=Application
 Name=Whisper Transcriber
-Comment=Ditado local com Whisper
+Comment=Local dictation with Whisper
 Exec="{escaped}"
 Icon=audio-input-microphone
 Terminal=false

@@ -13,14 +13,26 @@ IFACE = "org.freedesktop.portal.GlobalShortcuts"
 
 
 class Shortcuts(QObject):
+    interface = IFACE
+    failure_label = "Shortcut unavailable"
+    action_activated = Signal(str)
+    action_deactivated = Signal(str)
+    bindings_changed = Signal(object)
     activated = Signal()
     deactivated = Signal()
     ready = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, trigger):
+    def __init__(self, trigger, toggle_trigger="CTRL+ALT+r", controls_trigger="CTRL+ALT+d"):
         super().__init__()
         self.trigger = trigger
+        self.shortcuts = {
+            "dictate": ("Dictation (hold or toggle)", trigger),
+            "toggle": ("Start / stop dictation", toggle_trigger),
+            "controls": ("Show Dictation Controls", controls_trigger),
+        }
+        self.bindings = {}
+        self.pressed_actions = set()
         self.loop = None
         self.bus = None
         self.session = None
@@ -37,8 +49,13 @@ class Shortcuts(QObject):
             self.loop.run_until_complete(self.connect())
             self.loop.run_forever()
         except Exception as exc:
-            self.failed.emit(f"Atalho indisponível: {exc}")
+            self.failed.emit(f"{self.failure_label}: {exc}")
         finally:
+            pending = asyncio.all_tasks(self.loop)
+            for task in pending:
+                task.cancel()
+            if pending:
+                self.loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
             if self.bus:
                 self.bus.disconnect()
             self.loop.close()
@@ -58,16 +75,16 @@ class Shortcuts(QObject):
         future = self.loop.create_future()
         self.responses[path] = future
         try:
-            reply = await self.call(PATH, IFACE, member, signature, body)
+            reply = await self.call(PATH, self.interface, member, signature, body)
             if reply.body[0] != path:
-                raise RuntimeError("O portal retornou um caminho inesperado")
+                raise RuntimeError("The portal returned an unexpected path")
             code, data = await asyncio.wait_for(future, timeout=180)
             if code:
-                raise RuntimeError("Configuração cancelada ou recusada pelo sistema")
+                raise RuntimeError("Setup was canceled or denied by the system")
             return data
         except asyncio.TimeoutError:
             await self.call(path, "org.freedesktop.portal.Request", "Close")
-            raise RuntimeError("Tempo esgotado ao configurar o atalho") from None
+            raise RuntimeError("Portal setup timed out") from None
         finally:
             self.responses.pop(path, None)
 
@@ -78,16 +95,34 @@ class Shortcuts(QObject):
             future = self.responses.get(msg.path)
             if future and not future.done():
                 future.set_result(msg.body)
-        elif msg.interface == IFACE and self.session and msg.body[0] == self.session:
-            if msg.member == "Activated" and msg.body[1] == "dictate":
-                self.activated.emit()
-            elif msg.member == "Deactivated" and msg.body[1] == "dictate":
-                self.deactivated.emit()
+        elif msg.interface == IFACE and self.session and msg.body and msg.body[0] == self.session:
+            if msg.member == "ShortcutsChanged":
+                self.publish_bindings(msg.body[1])
+            elif len(msg.body) > 1 and msg.body[1] in self.shortcuts:
+                action = msg.body[1]
+                if msg.member == "Activated":
+                    if action in self.pressed_actions:
+                        return
+                    self.pressed_actions.add(action)
+                    self.action_activated.emit(action)
+                    if action == "dictate":
+                        self.activated.emit()
+                elif msg.member == "Deactivated":
+                    self.pressed_actions.discard(action)
+                    self.action_deactivated.emit(action)
+                    if action == "dictate":
+                        self.deactivated.emit()
         elif msg.interface == "org.freedesktop.portal.Session" and msg.path == self.session and msg.member == "Closed":
+            self.session = None
+            for action in tuple(self.pressed_actions):
+                self.action_deactivated.emit(action)
+            self.pressed_actions.clear()
             self.deactivated.emit()
-            self.failed.emit("Sessão de atalhos encerrada. Reinicie o aplicativo para reconectar.")
+            self.bindings = {}
+            self.bindings_changed.emit({})
+            self.failed.emit("Shortcut session closed. Open Shortcuts and use Reconnect shortcuts.")
 
-    async def connect(self):
+    async def connect_bus(self):
         self.bus = await MessageBus().connect()
         self.bus.add_message_handler(self.message)
         # Host applications must identify this D-Bus connection separately from Qt.
@@ -97,23 +132,144 @@ class Shortcuts(QObject):
         if registration.message_type == MessageType.ERROR and registration.error_name not in {
             "org.freedesktop.DBus.Error.UnknownMethod", "org.freedesktop.DBus.Error.UnknownInterface"
         }:
-            raise RuntimeError(f"Não foi possível registrar o aplicativo: {registration.body}")
+            raise RuntimeError(f"Could not register the application: {registration.body}")
         reply = await self.bus.call(Message(destination="org.freedesktop.DBus",
             path="/org/freedesktop/DBus", interface="org.freedesktop.DBus", member="AddMatch",
             signature="s", body=[f"type='signal',sender='{DEST}'"]))
         if reply.message_type == MessageType.ERROR:
-            raise RuntimeError("Não foi possível ouvir o portal")
+            raise RuntimeError("Could not listen for portal events")
+
+    async def connect(self):
+        await self.connect_bus()
+        await self.bind_shortcuts()
+
+    async def bind_shortcuts(self):
         data = await self.request("CreateSession", "a{sv}", [{"session_handle_token": Variant("s", "session_" + uuid.uuid4().hex)}])
         self.session = data["session_handle"].value
         data = await self.request("BindShortcuts", "oa(sa{sv})sa{sv}", [self.session,
-            [["dictate", {"description": Variant("s", "Gravar ditado com Whisper"),
-                          "preferred_trigger": Variant("s", self.trigger)}]], "", {}])
+            [[ident, {"description": Variant("s", description), "preferred_trigger": Variant("s", trigger)}]
+             for ident, (description, trigger) in self.shortcuts.items()], "", {}])
+        self.bindings = {}
         bound = data.get("shortcuts")
-        if not bound or not bound.value:
-            raise RuntimeError("Nenhum atalho foi autorizado")
-        description = bound.value[0][1].get("trigger_description")
-        self.ready.emit(description.value if description else self.trigger)
+        self.publish_bindings(bound.value if bound else [])
+
+    def publish_bindings(self, shortcuts):
+        for ident, details in shortcuts:
+            if ident in self.shortcuts:
+                description = details.get("trigger_description")
+                value = description.value.strip() if description else ""
+                self.bindings[ident] = value if value.lower() not in {"", "none"} else "Not assigned"
+        bindings = {ident: self.bindings.get(ident, "Not assigned") for ident in self.shortcuts}
+        self.bindings_changed.emit(bindings)
+        self.ready.emit(" · ".join(f"{self.shortcuts[ident][0]}: {value}" for ident, value in bindings.items()))
+
+    def configure(self):
+        self.submit(self.configure_shortcuts())
+
+    def reconnect(self):
+        self.submit(self.rebind())
+
+    def submit(self, coroutine):
+        if not self.loop or not self.loop.is_running():
+            coroutine.close()
+            raise RuntimeError("Shortcut service is disconnected. Use Reconnect shortcuts.")
+        asyncio.run_coroutine_threadsafe(self.report_operation(coroutine), self.loop)
+
+    async def report_operation(self, coroutine):
+        try:
+            await coroutine
+        except Exception as exc:
+            self.failed.emit(f"{self.failure_label}: {exc}")
+
+    async def configure_shortcuts(self):
+        if not self.session:
+            raise RuntimeError("Shortcuts are not connected. Use Reconnect shortcuts.")
+        version = await self.call(PATH, "org.freedesktop.DBus.Properties", "Get", "ss", [IFACE, "version"])
+        if version.body[0].value < 2:
+            raise RuntimeError("This portal cannot open its shortcut editor. Configure Whisper Transcriber in system shortcut settings.")
+        await self.call(PATH, IFACE, "ConfigureShortcuts", "osa{sv}", [self.session, "", {}])
+
+    async def rebind(self):
+        self.pressed_actions.clear()
+        if self.session:
+            session, self.session = self.session, None
+            await self.call(session, "org.freedesktop.portal.Session", "Close")
+        await self.bind_shortcuts()
+
+    async def refresh(self):
+        if self.session:
+            data = await self.request("ListShortcuts", "oa{sv}", [self.session, {}])
+            bound = data.get("shortcuts")
+            self.bindings = {}
+            self.publish_bindings(bound.value if bound else [])
+
+    async def shutdown(self):
+        try:
+            if self.session:
+                session, self.session = self.session, None
+                await self.call(session, "org.freedesktop.portal.Session", "Close")
+        finally:
+            self.loop.stop()
 
     def close(self):
         if self.loop and self.loop.is_running():
-            self.loop.call_soon_threadsafe(self.loop.stop)
+            asyncio.run_coroutine_threadsafe(self.shutdown(), self.loop)
+
+
+class TextInput(Shortcuts):
+    """Keyboard-only portal session; never capture the screen or clipboard."""
+    interface = "org.freedesktop.portal.RemoteDesktop"
+    failure_label = "Direct typing unavailable"
+    completed = Signal()
+
+    def __init__(self):
+        super().__init__("")
+        self.authorized = False
+
+    async def connect(self):
+        await self.connect_bus()
+        data = await self.request("CreateSession", "a{sv}", [
+            {"session_handle_token": Variant("s", "typing_" + uuid.uuid4().hex)}])
+        self.session = data["session_handle"].value
+        await self.request("SelectDevices", "oa{sv}", [self.session, {"types": Variant("u", 1)}])
+        data = await self.request("Start", "osa{sv}", [self.session, "", {}])
+        if not data.get("devices") or not data["devices"].value & 1:
+            raise RuntimeError("Keyboard permission was not granted")
+        self.authorized = True
+        self.ready.emit("Direct typing ready")
+
+    def message(self, msg):
+        if (msg.message_type == MessageType.SIGNAL
+                and msg.interface == "org.freedesktop.portal.Session"
+                and msg.path == self.session and msg.member == "Closed"):
+            self.authorized = False
+            self.failed.emit("Direct typing permission ended. Restart to authorize it again.")
+        else:
+            super().message(msg)
+
+    def type_text(self, text):
+        if not self.authorized or not self.loop or not self.loop.is_running():
+            raise RuntimeError("Direct typing is not authorized. Restart and allow keyboard access.")
+        asyncio.run_coroutine_threadsafe(self.send_text(text), self.loop)
+
+    async def send_text(self, text):
+        try:
+            # Drop control characters: transcripts must not submit a form or invoke shortcuts.
+            for char in text:
+                if not self.authorized:
+                    raise RuntimeError("Keyboard permission ended")
+                if not char.isprintable() and not char.isspace():
+                    continue
+                code = ord(" " if char.isspace() else char)
+                keysym = code if code <= 0xff else 0x01000000 | code
+                await self.call(PATH, self.interface, "NotifyKeyboardKeysym", "oa{sv}iu",
+                                [self.session, {}, keysym, 1])
+                try:
+                    await asyncio.sleep(0.005)
+                finally:
+                    await self.call(PATH, self.interface, "NotifyKeyboardKeysym", "oa{sv}iu",
+                                    [self.session, {}, keysym, 0])
+            self.completed.emit()
+        except Exception:
+            # Do not include text or D-Bus payloads in errors or logs.
+            self.failed.emit("Could not finish direct typing. Some text may already be inserted; review the target field. The full text remains in Last transcript.")

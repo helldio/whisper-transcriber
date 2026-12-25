@@ -1,12 +1,12 @@
-# Documentação
+# Documentation
 
-| Documento | Conteúdo |
+| Document | Contents |
 | --- | --- |
-| [Instalação](instalacao.md) | Dependências, ambiente Python, início automático e remoção |
-| [Uso](uso.md) | Atalhos, modos de gravação, preferências e privacidade |
-| [Arquitetura](arquitetura.md) | Componentes, threads e fluxo de áudio |
-| [Desenvolvimento](desenvolvimento.md) | Preparação, testes e alterações |
-| [Solução de problemas](solucao-de-problemas.md) | GPU, portal, microfone e clipboard |
-| [Validação](validacao.md) | Evidências da primeira execução e pendências manuais |
+| [Installation](installation.md) | Dependencies, Python environment, autostart, and removal |
+| [Usage](usage.md) | Shortcuts, recording modes, preferences, and privacy |
+| [Architecture](architecture.md) | Components, threads, and audio flow |
+| [Development](development.md) | Setup, tests, and changes |
+| [Troubleshooting](troubleshooting.md) | GPU, portal, microphone, and clipboard |
+| [Validation](validation.md) | Evidence from the initial run and pending manual checks |
 
-A documentação descreve o comportamento implementado. Funcionalidades ainda ausentes e dependências do compositor estão indicadas explicitamente.
+This documentation describes the implemented behavior. Missing features and compositor dependencies are explicitly identified.

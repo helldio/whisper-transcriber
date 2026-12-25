@@ -48,18 +48,46 @@ class TriggerTests(unittest.TestCase):
 
 
 class SettingsTests(unittest.TestCase):
+    def test_new_configuration_defaults_to_english(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Settings.load(Path(directory) / "missing.json")
+            self.assertEqual(settings.language, "en")
+
+    def test_saved_language_is_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            settings = Settings(language="pt")
+            settings.save(path)
+            self.assertEqual(Settings.load(path).language, "pt")
+
+    def test_explicit_clipboard_choice_is_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            Settings(output_mode="clipboard").save(path)
+            self.assertEqual(Settings.load(path).output_mode, "clipboard")
+
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.json"
-            settings = Settings(prompt="João, NVIDIA", hold_ms=500)
+            settings = Settings(prompt="Zoë, NVIDIA", hold_ms=500, tray_click_action="record", startup_mode="transcription", output_mode="type")
             settings.save(path)
             self.assertEqual(settings, Settings.load(path))
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_invalid_configuration(self):
-        for change in [{"hold_ms": -1}, {"model": "unknown"}, {"max_seconds": 0}, {"shortcut": ""}, {"language": "oops"}]:
+        for change in [{"hold_ms": -1}, {"model": "unknown"}, {"max_seconds": 0}, {"shortcut": ""}, {"language": "oops"}, {"tray_click_action": "unknown"}, {"startup_mode": "unknown"}, {"output_mode": "unknown"}]:
             with self.subTest(change=change), self.assertRaises(ValueError):
                 Settings(**change).validate()
+
+    def test_existing_configuration_defaults_to_preferences_on_tray_click(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            path.write_text('{"language": "pt"}')
+            settings = Settings.load(path)
+            self.assertEqual(settings.tray_click_action, "preferences")
+            self.assertEqual(settings.language, "pt")
+            self.assertEqual(settings.startup_mode, "minimized")
+            self.assertEqual(settings.output_mode, "type")
 
 
 if __name__ == "__main__":

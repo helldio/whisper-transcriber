@@ -15,26 +15,40 @@ def config_path():
 class Settings:
     model: str = "large-v3"
     device: str = "cuda"
-    language: str = "pt"
+    language: str = "en"
     shortcut: str = "CTRL+ALT+space"
+    toggle_shortcut: str = "CTRL+ALT+r"
+    controls_shortcut: str = "CTRL+ALT+d"
     mode: str = "hold"
     hold_ms: int = 350
     max_seconds: int = 300
     microphone: str = ""
     prompt: str = ""
     autostart: bool = True
+    tray_click_action: str = "preferences"
+    startup_mode: str = "minimized"
+    output_mode: str = "type"
 
     def validate(self):
         if self.model not in {"large-v3", "large-v3-turbo", "medium"}:
-            raise ValueError("Modelo inválido")
+            raise ValueError("Invalid model")
         if self.device not in {"cuda", "cpu"} or self.mode not in {"hold", "toggle"}:
-            raise ValueError("Dispositivo ou modo inválido")
+            raise ValueError("Invalid device or mode")
         if not 0 <= self.hold_ms <= 3000 or not 5 <= self.max_seconds <= 1800:
-            raise ValueError("Duração fora do intervalo permitido")
-        if not self.shortcut.strip():
-            raise ValueError("Informe um atalho")
+            raise ValueError("Duration outside the allowed range")
+        shortcuts = [self.shortcut, self.toggle_shortcut, self.controls_shortcut]
+        if any(not value.strip() for value in shortcuts):
+            raise ValueError("Enter a shortcut for each action")
+        if len({value.strip().lower() for value in shortcuts}) != len(shortcuts):
+            raise ValueError("Use different preferred shortcuts for each action")
         if self.language not in {"pt", "en", "es", "auto"}:
-            raise ValueError("Idioma inválido")
+            raise ValueError("Invalid language")
+        if self.tray_click_action not in {"preferences", "record", "transcription"}:
+            raise ValueError("Invalid tray icon click action")
+        if self.startup_mode not in {"foreground", "minimized", "transcription"}:
+            raise ValueError("Invalid startup mode")
+        if self.output_mode not in {"clipboard", "type"}:
+            raise ValueError("Invalid text output mode")
         return self
 
     @classmethod

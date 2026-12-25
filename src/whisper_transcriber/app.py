@@ -12,19 +12,27 @@ from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 from .core import APP_ID, Settings, Trigger
 from .desktop import install_desktop
-from .ui import Capsule, Preferences, Transcript
+from .ui import Capsule, Preferences, Transcript, ShortcutSettings
 
 
 class Application:
     def __init__(self, app, settings, preview=False):
         self.app, self.settings = app, settings
         self.preview = preview
+        self.startup_minimized = False
         self.ready = False
         self.busy = False
         self.recording = False
         self.trigger = Trigger(settings.mode)
-        self.capsule = Capsule()
-        self.transcript = Transcript(self.copy)
+        self.toggle_trigger = Trigger("toggle")
+        self.shortcut_bindings = {}
+        self.shortcut_dialog = None
+        self.controls_pinned = False
+        self.capsule = Capsule(self.toggle)
+        self.transcript = Transcript(self.copy, self.show_preferences)
+        self.capsule.stacking.failed.connect(self.notify)
+        self.text_input = None
+        self.delivering = False
         self.preferences = None
         self.hide_timer = QTimer()
         self.hide_timer.setSingleShot(True)
@@ -32,50 +40,159 @@ class Application:
         self.hold_timer = QTimer()
         self.hold_timer.setSingleShot(True)
         self.hold_timer.timeout.connect(self.activate_after_delay)
+        self.toggle_hold_timer = QTimer()
+        self.toggle_hold_timer.setSingleShot(True)
+        self.toggle_hold_timer.timeout.connect(self.activate_toggle_after_delay)
         self.tick = QTimer()
         self.tick.timeout.connect(self.update_audio)
         self.tick.start(33)
         self.tray = QSystemTrayIcon(self.icon(), app)
         menu = QMenu()
-        self.status = menu.addAction("Preparando modelo…")
+        self.status = menu.addAction("Preparing model…")
         self.status.setEnabled(False)
-        self.shortcut_status = menu.addAction("Aguardando atalho…")
+        self.shortcut_status = menu.addAction("Waiting for shortcut…")
         self.shortcut_status.setEnabled(False)
         menu.addSeparator()
-        menu.addAction("Iniciar / finalizar gravação", self.toggle)
-        menu.addAction("Última transcrição", self.transcript.show)
-        menu.addAction("Preferências", self.show_preferences)
+        menu.addAction("Start / stop recording", self.toggle)
+        menu.addAction("Dictation controls", self.show_transcription)
+        menu.addAction("Last transcript", self.show_last_transcript)
+        menu.addAction("Shortcuts…", self.show_shortcuts)
+        menu.addAction("Preferences", self.show_preferences)
         menu.addSeparator()
-        menu.addAction("Sair", app.quit)
+        menu.addAction("Quit", self.quit)
         self.tray.setContextMenu(menu)
         self.tray.setToolTip("Whisper Transcriber")
         self.tray.activated.connect(self.tray_clicked)
         self.tray.show()
         app.aboutToQuit.connect(self.close)
         if preview:
-            self.capsule.display("Ouvindo você", True)
-            self.status.setText("Prévia visual — sem microfone")
+            self.capsule.display("Listening", True)
+            self.status.setText("Visual preview — no recording")
             self.show_preferences()
+            self.transcript.set_state("Visual preview — no recording")
+            self.show_transcription()
             return
         from .audio import Recorder
         from .engine import Engine
-        from .portal import Shortcuts
         self.recorder = Recorder(settings.max_seconds, settings.microphone)
         self.engine = Engine(settings)
         self.engine.loaded.connect(self.loaded)
         self.engine.result.connect(self.result)
         self.engine.failed.connect(self.error)
-        self.portal = Shortcuts(settings.shortcut)
-        self.portal.activated.connect(self.press)
-        self.portal.deactivated.connect(self.release)
+        self.connect_shortcuts()
+        self.configure_text_input()
+        self.show_startup()
+        self.engine.load()
+
+    def connect_shortcuts(self):
+        from .portal import Shortcuts
+        self.portal = Shortcuts(self.settings.shortcut, self.settings.toggle_shortcut, self.settings.controls_shortcut)
+        self.portal.action_activated.connect(self.shortcut_press)
+        self.portal.action_deactivated.connect(self.shortcut_release)
+        self.portal.bindings_changed.connect(self.shortcuts_changed)
         self.portal.ready.connect(self.shortcut_ready)
         self.portal.failed.connect(self.shortcut_error)
         self.portal.start()
-        self.capsule.display("Carregando Whisper…")
-        self.engine.load()
-        if not QSystemTrayIcon.isSystemTrayAvailable():
-            self.show_preferences()
-            self.transcript.show()
+
+    def shortcuts_changed(self, bindings):
+        self.shortcut_bindings = bindings
+        if self.shortcut_dialog:
+            self.shortcut_dialog.set_bindings(bindings)
+
+    def show_shortcuts(self):
+        if self.shortcut_dialog is None:
+            self.shortcut_dialog = ShortcutSettings(self.settings, self.configure_shortcuts,
+                self.reconnect_shortcuts, self.save_shortcut_behavior, self.refresh_shortcuts)
+        self.shortcut_dialog.set_bindings(self.shortcut_bindings)
+        self.refresh_shortcuts()
+        self.shortcut_dialog.showNormal()
+        self.shortcut_dialog.raise_()
+        self.shortcut_dialog.activateWindow()
+
+    def configure_shortcuts(self):
+        if not self.preview:
+            try:
+                self.portal.configure()
+            except Exception as exc:
+                self.shortcut_error(str(exc))
+
+    def refresh_shortcuts(self):
+        if not self.preview:
+            try:
+                self.portal.submit(self.portal.refresh())
+            except Exception as exc:
+                self.shortcut_error(str(exc))
+
+    def reconnect_shortcuts(self):
+        if self.preview:
+            return
+        if self.recording or self.busy:
+            self.notify("Wait until dictation finishes before reconnecting shortcuts.")
+            return
+        self.hold_timer.stop()
+        self.toggle_hold_timer.stop()
+        self.trigger = Trigger(self.settings.mode)
+        self.toggle_trigger = Trigger("toggle")
+        self.shortcuts_changed({})
+        if self.portal.thread.is_alive() and self.portal.loop and self.portal.loop.is_running():
+            self.portal.reconnect()
+        else:
+            self.connect_shortcuts()
+
+    def save_shortcut_behavior(self, mode, hold_ms):
+        if self.recording or self.busy:
+            raise ValueError("Wait until dictation finishes before changing shortcut behavior.")
+        from dataclasses import replace
+        settings = replace(Settings.load(), mode=mode, hold_ms=hold_ms)
+        settings.save()
+        self.settings.mode, self.settings.hold_ms = mode, hold_ms
+        self.trigger.mode = mode
+
+    def shortcut_press(self, action):
+        if action == "controls":
+            self.show_transcription()
+        elif action == "dictate":
+            if not self.toggle_trigger.pressed:
+                self.press()
+        elif action == "toggle":
+            self.toggle_trigger.recording = self.recording
+            result = self.toggle_trigger.press(busy=self.busy or not self.ready or self.trigger.pressed)
+            if result == "arm":
+                self.toggle_hold_timer.start(self.settings.hold_ms)
+            elif result == "stop":
+                self.stop()
+
+    def shortcut_release(self, action):
+        if action == "dictate" and self.trigger.pressed:
+            self.release()
+        elif action == "toggle":
+            self.toggle_hold_timer.stop()
+            self.toggle_trigger.release()
+
+    def activate_toggle_after_delay(self):
+        if self.toggle_trigger.elapsed() == "start":
+            self.start()
+
+    def configure_text_input(self):
+        if self.settings.output_mode == "type" and self.text_input is None:
+            from .portal import TextInput
+            self.text_input = TextInput()
+            self.text_input.ready.connect(self.typing_ready)
+            self.text_input.failed.connect(self.typing_failed)
+            self.text_input.completed.connect(self.typing_completed)
+            self.text_input.start()
+
+    def show_startup(self):
+        tray_available = QSystemTrayIcon.isSystemTrayAvailable()
+        self.startup_minimized = self.settings.startup_mode == "minimized" and tray_available
+        if not self.startup_minimized:
+            self.capsule.display("Loading Whisper…")
+            if self.settings.startup_mode == "foreground":
+                self.show_preferences()
+            else:
+                self.show_transcription()
+        if not tray_available:
+            self.show_transcription()
 
     @staticmethod
     def icon():
@@ -95,35 +212,42 @@ class Application:
         self.tray.showMessage("Whisper", text, QSystemTrayIcon.Information, 6000)
 
     def flash(self, text, ms=2200):
+        if self.recording or self.busy:
+            return
         self.hide_timer.stop()
         self.capsule.display(text)
-        self.hide_timer.start(ms)
+        if not self.controls_pinned:
+            self.hide_timer.start(ms)
 
     def loaded(self, text):
-        logging.info("Modelo pronto: %s", text)
+        logging.info("Model ready: %s", text)
         self.ready = True
         self.status.setText(text)
-        self.flash("Pronto para ouvir")
+        self.refresh_transcription("Ready to listen")
+        if not self.startup_minimized:
+            self.flash("Ready to listen")
 
     def shortcut_ready(self, text):
-        logging.info("Atalho registrado: %s", text)
-        self.shortcut_status.setText(f"Atalho: {text}")
+        logging.info("Shortcut registered: %s", text)
+        self.shortcut_status.setText(f"Shortcut: {text}")
 
     def shortcut_error(self, text):
         logging.warning("%s", text)
-        self.shortcut_status.setText("Atalho indisponível")
-        self.notify(text + ". Você pode gravar pelo menu da bandeja.")
+        self.shortcut_status.setText("Shortcuts need attention — open Shortcuts…")
+        if self.shortcut_dialog:
+            self.shortcut_dialog.set_error(text)
+        self.notify(text + ". You can record from the tray menu.")
 
     def error(self, text):
         logging.error("%s", text)
         self.busy = False
+        self.refresh_transcription("Error — open Last transcript for details")
         self.trigger.reset()
-        self.status.setText("Erro — veja a notificação")
-        self.flash("Algo deu errado", 5000)
+        self.status.setText("Error — see notification")
+        self.flash("Something went wrong", 5000)
         self.notify(text)
         # Persistent, inspectable error even when desktop notifications are suppressed.
         self.transcript.text.setPlainText(text)
-        self.transcript.show()
 
     def press(self):
         action = self.trigger.press(busy=self.busy or not self.ready)
@@ -160,22 +284,27 @@ class Application:
             self.trigger.recording = True
             self.hide_timer.stop()
             self.capsule.seconds = 0
-            self.capsule.display("Ouvindo você", True)
+            self.capsule.display("Listening", True)
+            self.refresh_transcription("Listening…")
         except Exception as exc:
-            self.error(f"Não foi possível abrir o microfone: {exc}")
+            self.error(f"Could not open the microphone: {exc}")
 
     def stop(self):
         self.trigger.reset()
+        self.toggle_trigger.reset()
         self.hold_timer.stop()
+        self.toggle_hold_timer.stop()
         if not self.recording:
             return
         self.recording = False
         try:
             audio, rate = self.recorder.stop()
             if self.recorder.overflow:
-                self.notify("Houve perda de áudio na captura; a transcrição pode conter lacunas.")
+                self.notify("Audio was lost during capture; the transcript may contain gaps.")
             self.busy = True
-            self.capsule.display("Transcrevendo…")
+            self.hide_timer.stop()
+            self.capsule.display("Transcribing…")
+            self.refresh_transcription("Transcribing…")
             self.engine.transcribe(audio, rate)
         except Exception as exc:
             self.error(str(exc))
@@ -188,7 +317,7 @@ class Application:
             self.capsule.levels, self.capsule.seconds = self.recorder.snapshot()
             if not self.recorder.stream.active:
                 self.stop()
-                self.notify("O microfone foi desconectado. O áudio capturado será transcrito.")
+                self.notify("The microphone was disconnected. Captured audio will be transcribed.")
             elif time.monotonic() - self.started_at >= self.settings.max_seconds:
                 self.stop()
 
@@ -196,9 +325,32 @@ class Application:
         self.busy = False
         if text:
             self.transcript.text.setPlainText(text)
-            self.copy(text)
+            if self.settings.output_mode == "type":
+                self.busy = True
+                self.delivering = True
+                self.refresh_transcription("Waiting to type into the focused application…")
+                QTimer.singleShot(300, lambda: self.deliver_text(text))
+            else:
+                self.refresh_transcription("Ready to listen")
+                self.copy(text)
         else:
-            self.flash("Nenhuma fala detectada")
+            self.refresh_transcription("No speech detected · ready to listen")
+            self.flash("No speech detected")
+
+    def deliver_text(self, text):
+        if not self.delivering:
+            return
+        # A toggle stop happens on key-down; wait for release before sending input.
+        if self.trigger.pressed or self.toggle_trigger.pressed:
+            QTimer.singleShot(100, lambda: self.deliver_text(text))
+            return
+        try:
+            if self.app.focusWindow() is not None:
+                raise RuntimeError("Focus a text field in another application before transcription finishes. Open Last transcript from the tray to recover the text.")
+            self.refresh_transcription("Typing into the focused application…")
+            self.text_input.type_text(text)
+        except Exception as exc:
+            self.typing_failed(str(exc))
 
     def copy(self, text):
         if not text:
@@ -206,33 +358,84 @@ class Application:
         try:
             if os.environ.get("WAYLAND_DISPLAY"):
                 if not shutil.which("wl-copy"):
-                    raise RuntimeError("Instale wl-clipboard para copiar sem tirar o foco do aplicativo atual.")
+                    raise RuntimeError("Install wl-clipboard to copy without taking focus from the current application.")
                 subprocess.run(["wl-copy", "--type", "text/plain;charset=utf-8"], input=text.encode(), check=True, timeout=5)
             else:
                 self.app.clipboard().setText(text)
-            self.flash("Copiado · pronto para colar")
+            self.flash("Copied · ready to paste")
         except Exception as exc:
-            self.notify(f"Texto disponível na janela de transcrição. Não foi possível copiar: {exc}")
-            self.transcript.show()
-            self.flash("Texto pronto · abra a bandeja")
+            self.notify(f"Text is available in the transcript window. Could not copy: {exc}")
+            self.flash("Text ready · open the tray")
+
+    def refresh_transcription(self, status):
+        self.capsule.set_state(status, self.ready, self.recording, self.busy)
+        self.transcript.set_state(status, self.ready, self.recording, self.busy)
+
+    def show_transcription(self):
+        self.controls_pinned = True
+        self.hide_timer.stop()
+        self.capsule.display("Listening" if self.recording else ("Processing…" if self.busy else ("Ready to listen" if self.ready else "Loading Whisper…")), self.recording)
+
+    def show_last_transcript(self):
+        self.transcript.showNormal()
+        self.transcript.raise_()
+        self.transcript.activateWindow()
+
+    def typing_ready(self, text):
+        self.notify(text + ". Focus the target text field and use the global shortcut.")
+
+    def typing_completed(self):
+        self.delivering = False
+        self.busy = False
+        self.refresh_transcription("Text inserted · ready to listen")
+        self.flash("Text inserted")
+
+    def typing_failed(self, text):
+        if self.delivering:
+            self.busy = False
+            self.delivering = False
+        self.refresh_transcription("Direct typing unavailable · open Last transcript")
+        self.notify(text)
+        self.flash("Direct typing unavailable", 5000)
 
     def show_preferences(self):
-        self.preferences = Preferences(self.settings, self.save)
+        self.preferences = Preferences(self.settings, self.save, self.show_shortcuts)
         self.preferences.show()
 
     def save(self, settings):
         install_desktop(settings.autostart)
         settings.save()
-        self.notify("Preferências salvas. Reinicie o aplicativo para aplicá-las.")
+        self.settings.tray_click_action = settings.tray_click_action
+        self.settings.output_mode = settings.output_mode
+        if not self.preview:
+            self.configure_text_input()
+        self.notify("Preferences saved. Text output and tray click updated; restart to apply other changes.")
 
     def tray_clicked(self, reason):
         if reason == QSystemTrayIcon.Trigger:
-            self.show_preferences()
+            if self.settings.tray_click_action == "record":
+                self.toggle()
+            elif self.settings.tray_click_action == "transcription":
+                self.show_transcription()
+            else:
+                self.show_preferences()
+
+    def quit(self):
+        # Allow an explicit Quit even while the capsule rejects accidental closing.
+        self.capsule.active = False
+        self.app.quit()
 
     def close(self):
+        self.delivering = False
+        self.tick.stop()
+        self.toggle_hold_timer.stop()
+        self.hold_timer.stop()
+        self.hide_timer.stop()
         if not self.preview:
             if self.recording:
                 self.recorder.stop()
+            if self.text_input:
+                self.text_input.close()
             self.portal.close()
             self.engine.close()
         self.tray.hide()
@@ -241,8 +444,8 @@ class Application:
 def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     parser = argparse.ArgumentParser()
-    parser.add_argument("--preview", action="store_true", help="Prévia da interface, sem áudio ou modelo")
-    parser.add_argument("--install-desktop", action="store_true", help="Instalar entrada de menu e inicialização automática")
+    parser.add_argument("--preview", action="store_true", help="Preview the interface without recording audio or loading the model")
+    parser.add_argument("--install-desktop", action="store_true", help="Install the application menu entry and autostart entry")
     args = parser.parse_args()
     if args.install_desktop:
         settings = Settings.load()
@@ -256,12 +459,12 @@ def main():
     runtime = QStandardPaths.writableLocation(QStandardPaths.RuntimeLocation)
     lock = QLockFile(str(Path(runtime) / (APP_ID + (".preview" if args.preview else "") + ".lock")))
     if not lock.tryLock(100):
-        QMessageBox.information(None, "Whisper", "O aplicativo já está aberto. Use o ícone na bandeja.")
+        QMessageBox.information(None, "Whisper", "The application is already running. Use the tray icon.")
         return
     try:
         settings = Settings.load()
     except Exception as exc:
-        QMessageBox.critical(None, "Configuração inválida", str(exc))
+        QMessageBox.critical(None, "Invalid configuration", str(exc))
         return
     controller = Application(app, settings, args.preview)
     sys.exit(app.exec())
