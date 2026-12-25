@@ -84,3 +84,11 @@ The file is stored at `$XDG_CONFIG_HOME/io.github.whisper_transcriber/settings.j
 The application stores only the portal's private authorization token at `$XDG_STATE_HOME/io.github.whisper_transcriber/keyboard-permission.json` (normally `~/.local/state/io.github.whisper_transcriber/keyboard-permission.json`). It is separate from preferences, readable only by your user, and replaced after each successful authorization. It contains no recordings or transcripts. Do not share this file in bug reports.
 
 To make the application ask again, close it and remove this file before relaunching. Removing the local file forgets the saved authorization; it does not revoke a session that is already running. You can also revoke access using the desktop's permission controls where available. Saving ordinary preferences does not reset keyboard authorization. Persistent access still requests only keyboard control, without screen capture or pointer control.
+
+## Interface controls
+
+Preferences opens at 960 × 680 with two columns: Recognition and Recording on the left, Text delivery and Startup and tray on the right. Smaller windows keep the fields scrollable and Save/Cancel visible. Login startup is a reversible checkbox; text delivery offers both direct typing and clipboard output, with guidance for the selected mode. Reopening Preferences preserves saved values, including changes awaiting restart; opening it again while editing preserves the current draft.
+
+Right-click the main capsule to open the same actions available from the tray. **Keep controls visible** is a checked toggle: enable it to show and pin the capsule, or disable it to hide idle controls. During recording or processing, disabling it removes the pin but keeps the activity indicator visible until the operation completes. **Hide controls** is available when idle and a tray is available. The recording action reflects readiness and changes to **Stop recording** during capture. Preferences, Shortcuts, Last transcript, and Quit are accessible from this menu. Focus behavior of the new popup still needs manual KDE/Wayland validation; return to the destination field before text delivery.
+
+Last transcript disables **Copy text** when empty and provides a Close button. These UI changes do not change recording limits, shortcut timing, or local processing.

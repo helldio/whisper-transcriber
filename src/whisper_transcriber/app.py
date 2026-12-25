@@ -18,6 +18,7 @@ from .ui import Capsule, Preferences, Transcript, ShortcutSettings
 class Application:
     def __init__(self, app, settings, preview=False):
         self.app, self.settings = app, settings
+        self.saved_settings = settings
         self.preview = preview
         self.startup_minimized = False
         self.ready = False
@@ -53,14 +54,20 @@ class Application:
         self.shortcut_status = menu.addAction("Waiting for shortcut…")
         self.shortcut_status.setEnabled(False)
         menu.addSeparator()
-        menu.addAction("Start / stop recording", self.toggle)
-        menu.addAction("Dictation controls", self.show_transcription)
+        self.record_action = menu.addAction("Start recording", self.toggle)
+        self.controls_action = menu.addAction("Keep controls visible")
+        self.controls_action.setCheckable(True)
+        self.controls_action.triggered.connect(self.set_controls_pinned)
+        self.hide_action = menu.addAction("Hide controls", lambda: self.set_controls_pinned(False))
         menu.addAction("Last transcript", self.show_last_transcript)
         menu.addAction("Shortcuts…", self.show_shortcuts)
         menu.addAction("Preferences", self.show_preferences)
         menu.addSeparator()
         menu.addAction("Quit", self.quit)
         self.tray.setContextMenu(menu)
+        self.menu = menu
+        menu.aboutToShow.connect(self.update_menu)
+        self.capsule.menu_requested.connect(menu.popup)
         self.tray.setToolTip("Whisper Transcriber")
         self.tray.activated.connect(self.tray_clicked)
         self.tray.show()
@@ -146,6 +153,7 @@ class Application:
         settings = replace(Settings.load(), mode=mode, hold_ms=hold_ms)
         settings.save()
         self.settings.mode, self.settings.hold_ms = mode, hold_ms
+        self.saved_settings.mode, self.saved_settings.hold_ms = mode, hold_ms
         self.trigger.mode = mode
 
     def shortcut_press(self, action):
@@ -372,6 +380,21 @@ class Application:
         self.capsule.set_state(status, self.ready, self.recording, self.busy)
         self.transcript.set_state(status, self.ready, self.recording, self.busy)
 
+    def update_menu(self):
+        self.controls_action.setChecked(self.controls_pinned)
+        self.record_action.setText("Stop recording" if self.recording else ("Processing…" if self.busy else "Start recording"))
+        self.record_action.setEnabled(not self.preview and (self.recording or (self.ready and not self.busy)))
+        self.hide_action.setEnabled(not self.recording and not self.busy and self.capsule.isVisible()
+                                    and QSystemTrayIcon.isSystemTrayAvailable())
+
+    def set_controls_pinned(self, enabled):
+        self.controls_pinned = enabled
+        self.hide_timer.stop()
+        if enabled:
+            self.show_transcription()
+        elif not self.recording and not self.busy and QSystemTrayIcon.isSystemTrayAvailable():
+            self.capsule.hide()
+
     def show_transcription(self):
         self.controls_pinned = True
         self.hide_timer.stop()
@@ -400,12 +423,16 @@ class Application:
         self.flash("Direct typing unavailable", 5000)
 
     def show_preferences(self):
-        self.preferences = Preferences(self.settings, self.save, self.show_shortcuts)
-        self.preferences.show()
+        if self.preferences is None or not self.preferences.isVisible():
+            self.preferences = Preferences(self.saved_settings, self.save, self.show_shortcuts)
+        self.preferences.showNormal()
+        self.preferences.raise_()
+        self.preferences.activateWindow()
 
     def save(self, settings):
         install_desktop(settings.autostart)
         settings.save()
+        self.saved_settings = settings
         self.settings.tray_click_action = settings.tray_click_action
         self.settings.output_mode = settings.output_mode
         if not self.preview:

@@ -242,3 +242,23 @@ class SeparateShortcutTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ControlsVisibilityTests(unittest.TestCase):
+    @patch("whisper_transcriber.app.QSystemTrayIcon.isSystemTrayAvailable", return_value=True)
+    def test_unpin_hides_only_when_idle(self, tray):
+        for recording, busy in ((False, False), (True, False), (False, True)):
+            c = SimpleNamespace(recording=recording, busy=busy, controls_pinned=True,
+                                hide_timer=Mock(), capsule=Mock(), show_transcription=Mock())
+            Application.set_controls_pinned(c, False)
+            self.assertFalse(c.controls_pinned)
+            self.assertEqual(c.capsule.hide.call_count, int(not recording and not busy))
+            Application.set_controls_pinned(c, True)
+            c.show_transcription.assert_called_once_with()
+
+    @patch("whisper_transcriber.app.QSystemTrayIcon.isSystemTrayAvailable", return_value=False)
+    def test_no_tray_keeps_controls_accessible(self, tray):
+        c = SimpleNamespace(recording=False, busy=False, controls_pinned=True,
+                            hide_timer=Mock(), capsule=Mock())
+        Application.set_controls_pinned(c, False)
+        c.capsule.hide.assert_not_called()

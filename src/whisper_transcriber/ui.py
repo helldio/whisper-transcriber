@@ -1,8 +1,8 @@
 import math
-from PySide6.QtCore import Qt, QRectF, QTimer, QEvent
+from PySide6.QtCore import Qt, QRectF, QTimer, QEvent, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QLinearGradient
 from PySide6.QtWidgets import (QWidget, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QFormLayout, QComboBox,
-    QSpinBox, QLineEdit, QCheckBox, QDialogButtonBox, QTextEdit, QPushButton, QMessageBox, QScrollArea)
+    QSpinBox, QLineEdit, QCheckBox, QDialogButtonBox, QTextEdit, QPushButton, QMessageBox, QScrollArea, QGroupBox)
 from .core import Settings
 from .stacking import KWinStacking
 
@@ -17,12 +17,21 @@ QLineEdit, QComboBox, QSpinBox, QTextEdit { background: #1c2331; border: 1px sol
  border-radius: 8px; padding: 8px; selection-background-color: #366e79; }
 QComboBox, QSpinBox { min-height: 22px; }
 QPushButton { background: #253a44; border: 1px solid #405965; border-radius: 8px; padding: 9px 16px; }
+QGroupBox { border: 1px solid #303b4f; border-radius: 10px; margin-top: 12px; padding: 12px; font-weight: 600; }
+QGroupBox::title { subcontrol-origin: margin; left: 14px; padding: 0 6px; }
+QPushButton:focus, QComboBox:focus, QSpinBox:focus, QLineEdit:focus { border: 1px solid #79e2cf; }
 QPushButton:hover { background: #34515d; }
 QPushButton:disabled { color: #788598; background: #1c2331; border-color: #303b4f; }
 '''
 
 
 class Capsule(QWidget):
+    menu_requested = Signal(object)
+
+    def contextMenuEvent(self, event):
+        self.menu_requested.emit(event.globalPos())
+        event.accept()
+
     def __init__(self, toggle):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus)
         self.setWindowTitle("Whisper · Recording indicator")
@@ -151,11 +160,11 @@ class Preferences(QDialog):
         self.settings = settings
         self.setWindowTitle("Whisper · Preferences")
         self.setStyleSheet(STYLE)
-        self.setMinimumWidth(600)
-        self.resize(620, 760)
+        self.setMinimumWidth(680)
+        self.resize(960, 680)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 28, 28, 28)
-        title = QLabel("Your voice, in text.")
+        title = QLabel("Preferences")
         title.setObjectName("title")
         layout.addWidget(title)
         sub = QLabel("Local processing · Whisper · Wayland")
@@ -166,9 +175,23 @@ class Preferences(QDialog):
         scroll.setFrameShape(QScrollArea.NoFrame)
         fields = QWidget()
         fields.setObjectName("preferenceFields")
-        form = QFormLayout(fields)
-        form.setContentsMargins(0, 0, 12, 0)
-        form.setVerticalSpacing(14)
+        columns = QHBoxLayout(fields)
+        columns.setContentsMargins(0, 0, 12, 0)
+        columns.setSpacing(20)
+        left, right = QVBoxLayout(), QVBoxLayout()
+        columns.addLayout(left, 1)
+        columns.addLayout(right, 1)
+
+        def section(title, column):
+            group = QGroupBox(title)
+            form = QFormLayout(group)
+            form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+            form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+            form.setVerticalSpacing(8)
+            column.addWidget(group)
+            return form
+
+        form = section("Recognition", left)
         scroll.setWidget(fields)
         layout.addWidget(scroll)
         self.model = QComboBox()
@@ -186,6 +209,8 @@ class Preferences(QDialog):
             self.language.addItem(label, value)
         self.language.setCurrentIndex(self.language.findData(settings.language))
         form.addRow("Language", self.language)
+        form.addRow("Vocabulary context", self.make_prompt(settings))
+        form = section("Recording", left)
         shortcut_button = QPushButton("Manage shortcuts…")
         shortcut_button.clicked.connect(shortcuts)
         form.addRow("Keyboard shortcuts", shortcut_button)
@@ -209,14 +234,23 @@ class Preferences(QDialog):
             self.microphone.addItem(settings.microphone, settings.microphone)
         self.microphone.setCurrentIndex(self.microphone.findData(settings.microphone))
         form.addRow("Microphone", self.microphone)
-        self.prompt = QLineEdit(settings.prompt)
-        self.prompt.setPlaceholderText("Proper names, technical terms…")
-        form.addRow("Vocabulary context", self.prompt)
+        form = section("Text delivery", right)
         self.output_mode = QComboBox()
         self.output_mode.addItem("Copy to clipboard", "clipboard")
-        self.output_mode.addItem("Type into the focused application", "type")
+        self.output_mode.addItem("Type into focused app", "type")
         self.output_mode.setCurrentIndex(self.output_mode.findData(settings.output_mode))
         form.addRow("Text output", self.output_mode)
+        self.output_hint = QLabel()
+        self.output_hint.setWordWrap(True)
+        self.output_hint.setObjectName("sub")
+        def update_output_hint():
+            self.output_hint.setText("Requires system keyboard permission. Focus your destination before dictating."
+                if self.output_mode.currentData() == "type" else
+                "Copies each result to the clipboard. Paste it where you need it.")
+        self.output_mode.currentIndexChanged.connect(update_output_hint)
+        update_output_hint()
+        form.addRow(self.output_hint)
+        form = section("Startup and tray", right)
         self.tray_click_action = QComboBox()
         self.tray_click_action.addItem("Open preferences", "preferences")
         self.tray_click_action.addItem("Show dictation controls", "transcription")
@@ -225,14 +259,16 @@ class Preferences(QDialog):
         form.addRow("Tray icon click", self.tray_click_action)
         self.startup_mode = QComboBox()
         self.startup_mode.addItem("Minimized to tray", "minimized")
-        self.startup_mode.addItem("Show dictation controls (idle)", "transcription")
-        self.startup_mode.addItem("Open preferences in foreground", "foreground")
+        self.startup_mode.addItem("Show controls (idle)", "transcription")
+        self.startup_mode.addItem("Open preferences", "foreground")
         self.startup_mode.setCurrentIndex(self.startup_mode.findData(settings.startup_mode))
         form.addRow("On startup", self.startup_mode)
         self.autostart = QCheckBox("Start automatically at login")
         self.autostart.setChecked(settings.autostart)
-        layout.addWidget(self.autostart)
-        note = QLabel("Use Manage shortcuts to view and configure the actual system assignments.\nTray icon click changes apply immediately. Text output changes apply immediately. Other changes require a restart.\nDirect typing asks for system keyboard permission. Focus the target field before output.")
+        form.addRow(self.autostart)
+        left.addStretch()
+        right.addStretch()
+        note = QLabel("Save applies text delivery, tray click and login startup. Restart the app to apply recognition and recording changes. Startup view applies on the next launch.")
         note.setObjectName("sub")
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -242,6 +278,12 @@ class Preferences(QDialog):
         buttons.accepted.connect(lambda: self.persist(save))
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def make_prompt(self, settings):
+        self.prompt = QLineEdit(settings.prompt)
+        self.prompt.setPlaceholderText("Proper names, technical terms…")
+        self.prompt.setClearButtonEnabled(True)
+        return self.prompt
 
     def persist(self, save):
         try:
@@ -275,12 +317,20 @@ class Transcript(QDialog):
         self.text.setReadOnly(True)
         self.text.setPlaceholderText("Your next transcript will appear here. Nothing is saved to disk.")
         layout.addWidget(self.text)
-        button = QPushButton("Copy text")
-        button.clicked.connect(lambda: copy(self.text.toPlainText()))
-        layout.addWidget(button)
-        button = QPushButton("Preferences")
+        actions = QHBoxLayout()
+        self.copy_button = QPushButton("Copy text")
+        self.copy_button.setEnabled(False)
+        self.copy_button.clicked.connect(lambda: copy(self.text.toPlainText()))
+        self.text.textChanged.connect(lambda: self.copy_button.setEnabled(bool(self.text.toPlainText().strip())))
+        actions.addWidget(self.copy_button)
+        actions.addStretch()
+        button = QPushButton("Preferences…")
         button.clicked.connect(preferences)
-        layout.addWidget(button)
+        actions.addWidget(button)
+        button = QPushButton("Close")
+        button.clicked.connect(self.close)
+        actions.addWidget(button)
+        layout.addLayout(actions)
 
     def set_state(self, status, ready=False, recording=False, busy=False):
         self.status.setText(status)

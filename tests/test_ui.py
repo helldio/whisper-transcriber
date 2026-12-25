@@ -97,3 +97,47 @@ class TranscriptionWindowTests(unittest.TestCase):
             QTest.mouseClick(self.window.record, Qt.LeftButton)
             self.toggle.assert_called_once_with()
             handle.startSystemMove.assert_called_once_with()
+
+
+class PreferencesUXTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_preferences_fit_and_save_reversible_options(self):
+        import sys
+        from whisper_transcriber.ui import Preferences
+        from whisper_transcriber.core import Settings
+        from PySide6.QtWidgets import QScrollArea
+        save = Mock()
+        with patch.dict(sys.modules, {"sounddevice": Mock(query_devices=lambda: [])}):
+            window = Preferences(Settings(), save, Mock())
+        window.show()
+        self.app.processEvents()
+        self.assertEqual(window.findChild(QScrollArea).verticalScrollBar().maximum(), 0)
+        window.autostart.setChecked(False)
+        window.output_mode.setCurrentIndex(window.output_mode.findData("clipboard"))
+        window.persist(save)
+        self.assertFalse(save.call_args.args[0].autostart)
+        self.assertEqual(save.call_args.args[0].output_mode, "clipboard")
+        window.close()
+
+    def test_copy_disabled_until_text_exists(self):
+        window = Transcript(Mock(), Mock())
+        self.assertFalse(window.copy_button.isEnabled())
+        window.text.setPlainText("Synthetic text")
+        self.assertTrue(window.copy_button.isEnabled())
+        window.text.clear()
+        self.assertFalse(window.copy_button.isEnabled())
+        window.close()
+
+    def test_context_menu_request_does_not_record(self):
+        from PySide6.QtGui import QContextMenuEvent
+        toggle, menu = Mock(), Mock()
+        window = Capsule(toggle)
+        window.menu_requested.connect(menu)
+        event = QContextMenuEvent(QContextMenuEvent.Mouse, QPoint(40, 30), QPoint(140, 130))
+        QApplication.sendEvent(window, event)
+        menu.assert_called_once_with(QPoint(140, 130))
+        toggle.assert_not_called()
+        window.close()

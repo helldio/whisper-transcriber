@@ -114,3 +114,11 @@ Run the tests and synthetic check as described in [Development](development.md).
 - The actual KDE RemoteDesktop portal reported version 2. Ran two separate temporary test processes with the application's registered identity and normal private state store. The first requested keyboard access and saved a persistent authorization after approval (10.219 seconds). After closing that session and exiting the process, the second restored authorization and stored its replacement in 0.033 seconds without a new confirmation. Both reported keyboard authorization; no audio, model, pointer access, or keyboard injection was used. Only booleans and elapsed time were printed, never the tokens.
 - 66 automated tests passed, including private atomic storage, one-time token consumption, two-launch renewal, older portal compatibility, denied access, corrupt state, missing replacement tokens, and sanitized storage warnings. Source compilation, installer shell syntax, and whitespace checks passed.
 - No session logout/reboot or real system-level revocation was exercised. These results establish restoration across process launches in this KDE session, not an unconditional guarantee across desktop upgrades, permission revocation, or other portal backends.
+
+## 2026-11-13 — Interface usability revision
+
+- 71 unittest checks passed, including reversible pinning, active-operation hide guards, no-tray accessibility, context-menu dispatch without recording, empty transcript copy, and preference save/layout checks.
+- Python compilation, installer shell syntax, and `git diff --check` passed.
+- Inspected the preview controller with Qt offscreen at 960 × 680 and 720 × 480. All preference fields fit without vertical scrolling at the default size; smaller windows scroll with Save/Cancel visible. Inspected the shared context menu as well.
+- Preview artifacts: `artifacts/preferences-ux.png` and `artifacts/context-menu.png`. Audio device enumeration stalled in this environment; visual inspection substituted an empty device list. No microphone capture or model loading occurred.
+- This is offscreen visual and automated validation, not compositor validation. The new popup's real KDE/Wayland focus, placement, and keyboard navigation remain to be checked manually. No GPU test was run because inference did not change.
