@@ -36,6 +36,7 @@ class Shortcuts(QObject):
         self.pressed_actions = set()
         self.loop = None
         self.bus = None
+        self.portal_owner = None
         self.session = None
         self.responses = {}
         self.thread = threading.Thread(target=self.run, daemon=True)
@@ -50,7 +51,7 @@ class Shortcuts(QObject):
             self.loop.run_until_complete(self.connect())
             self.loop.run_forever()
         except Exception as exc:
-            self.failed.emit(f"{self.failure_label}: {exc}")
+            self.report_failure(exc)
         finally:
             pending = asyncio.all_tasks(self.loop)
             for task in pending:
@@ -61,8 +62,11 @@ class Shortcuts(QObject):
                 self.bus.disconnect()
             self.loop.close()
 
+    def report_failure(self, exc):
+        self.failed.emit(f"{self.failure_label}: {exc}")
+
     async def call(self, path, interface, member, signature="", body=None):
-        reply = await self.bus.call(Message(destination=DEST, path=path,
+        reply = await self.bus.call(Message(destination=self.portal_owner, path=path,
             interface=interface, member=member, signature=signature, body=body or []))
         if reply.message_type == MessageType.ERROR:
             raise RuntimeError(str(reply.body[0]) if reply.body else reply.error_name)
@@ -90,13 +94,16 @@ class Shortcuts(QObject):
             self.responses.pop(path, None)
 
     def message(self, msg):
-        if msg.message_type != MessageType.SIGNAL:
+        # D-Bus delivers directed signals even when they do not match AddMatch.
+        if (msg.message_type != MessageType.SIGNAL or not self.portal_owner
+                or msg.sender != self.portal_owner):
             return
         if msg.interface == "org.freedesktop.portal.Request" and msg.member == "Response":
             future = self.responses.get(msg.path)
             if future and not future.done():
                 future.set_result(msg.body)
-        elif msg.interface == IFACE and self.session and msg.body and msg.body[0] == self.session:
+        elif (msg.interface == self.interface == IFACE and msg.path == PATH
+              and self.session and msg.body and msg.body[0] == self.session):
             if msg.member == "ShortcutsChanged":
                 self.publish_bindings(msg.body[1])
             elif len(msg.body) > 1 and msg.body[1] in self.shortcuts:
@@ -113,15 +120,19 @@ class Shortcuts(QObject):
                     self.action_deactivated.emit(action)
                     if action == "dictate":
                         self.deactivated.emit()
-        elif msg.interface == "org.freedesktop.portal.Session" and msg.path == self.session and msg.member == "Closed":
+        elif (msg.interface == "org.freedesktop.portal.Session"
+              and self.session and msg.path == self.session and msg.member == "Closed"):
             self.session = None
-            for action in tuple(self.pressed_actions):
-                self.action_deactivated.emit(action)
-            self.pressed_actions.clear()
-            self.deactivated.emit()
-            self.bindings = {}
-            self.bindings_changed.emit({})
-            self.failed.emit("Shortcut session closed. Open Shortcuts and use Reconnect shortcuts.")
+            self.session_closed()
+
+    def session_closed(self):
+        for action in tuple(self.pressed_actions):
+            self.action_deactivated.emit(action)
+        self.pressed_actions.clear()
+        self.deactivated.emit()
+        self.bindings = {}
+        self.bindings_changed.emit({})
+        self.failed.emit("Shortcut session closed. Open Shortcuts and use Reconnect shortcuts.")
 
     async def connect_bus(self):
         self.bus = await MessageBus().connect()
@@ -134,9 +145,12 @@ class Shortcuts(QObject):
             "org.freedesktop.DBus.Error.UnknownMethod", "org.freedesktop.DBus.Error.UnknownInterface"
         }:
             raise RuntimeError(f"Could not register the application: {registration.body}")
+        if not registration.sender or not registration.sender.startswith(":"):
+            raise RuntimeError("Could not identify the desktop portal")
+        self.portal_owner = registration.sender
         reply = await self.bus.call(Message(destination="org.freedesktop.DBus",
             path="/org/freedesktop/DBus", interface="org.freedesktop.DBus", member="AddMatch",
-            signature="s", body=[f"type='signal',sender='{DEST}'"]))
+            signature="s", body=[f"type='signal',sender='{self.portal_owner}'"]))
         if reply.message_type == MessageType.ERROR:
             raise RuntimeError("Could not listen for portal events")
 
@@ -180,7 +194,7 @@ class Shortcuts(QObject):
         try:
             await coroutine
         except Exception as exc:
-            self.failed.emit(f"{self.failure_label}: {exc}")
+            self.report_failure(exc)
 
     async def configure_shortcuts(self):
         if not self.session:
@@ -266,14 +280,13 @@ class TextInput(Shortcuts):
         self.ready.emit("Direct typing ready · authorization remembered" if self.permission_remembered
                         else "Direct typing ready · the system may ask again next launch")
 
-    def message(self, msg):
-        if (msg.message_type == MessageType.SIGNAL
-                and msg.interface == "org.freedesktop.portal.Session"
-                and msg.path == self.session and msg.member == "Closed"):
-            self.authorized = False
-            self.failed.emit("Direct typing permission ended. Restart to authorize it again.")
-        else:
-            super().message(msg)
+    def report_failure(self, exc):
+        # Portal errors may include the authorization request, including its token.
+        self.failed.emit("Direct typing unavailable. Check desktop keyboard permissions and restart to authorize it again.")
+
+    def session_closed(self):
+        self.authorized = False
+        self.failed.emit("Direct typing permission ended. Restart to authorize it again.")
 
     def type_text(self, text):
         if not self.authorized or not self.loop or not self.loop.is_running():

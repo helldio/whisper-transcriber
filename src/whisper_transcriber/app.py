@@ -250,7 +250,7 @@ class Application:
         self.notify(text + ". You can record from the tray menu.")
 
     def error(self, text):
-        logging.error("%s", text)
+        logging.error("Dictation failed. See the application notification for details.")
         self.busy = False
         self.refresh_transcription("Error — open Last transcript for details")
         self.trigger.reset()

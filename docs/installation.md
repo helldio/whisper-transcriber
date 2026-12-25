@@ -14,7 +14,7 @@ The installer creates a Python 3.12 environment, installs the CUDA version of Py
 
 The package supports Python 3.11 through 3.13; the installer uses Python 3.12. This project's local environment was prepared in `.venv/`, with the interpreter in `.python/`; both are ignored by Git. On another machine, run the installer to recreate the environment.
 
-The installer uses the CUDA 12.8 index for PyTorch and installs the project in editable mode. Dependency version ranges are defined in `pyproject.toml`; there is no lockfile yet. The versions actually validated are listed in [Validation](validation.md).
+The installer resolves `filelock>=4.3` and `setuptools>=78.1.1,<82` before using the CUDA 12.8 index for PyTorch. This avoids the older setuptools wheels on that index and respects PyTorch 2.11's runtime requirement. The editable installation uses an isolated build environment with `setuptools>=84.1`. The project has no lockfile. See [Validation](validation.md) for the versions tested and known dependency advisories.
 
 On KDE/Wayland, `layer-shell-qt` supplies the native focusless overlay. The reference install uses the system QML module in `/usr/lib/qt6/qml`. On a distribution with a different module path, add its Qt 6 QML directory to `QML_IMPORT_PATH`. The module must be compatible with the Qt version used by PySide6.
 

@@ -3,13 +3,34 @@ from dataclasses import asdict, dataclass
 import json
 import os
 from pathlib import Path
+import tempfile
 from .formatter import DEFAULT_PROMPT
 
 APP_ID = "io.github.whisper_transcriber"
 
 
+def xdg_home(variable, default):
+    directory = Path(os.environ.get(variable, ""))
+    return directory if directory.is_absolute() else Path.home() / default
+
+
 def config_path():
-    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / APP_ID / "settings.json"
+    return xdg_home("XDG_CONFIG_HOME", ".config") / APP_ID / "settings.json"
+
+
+def write_private_json(path, data):
+    """Create the replacement privately before writing any sensitive fields."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    descriptor, filename = tempfile.mkstemp(prefix=f".{path.stem}-", dir=path.parent)
+    temporary = Path(filename)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(data, stream, indent=2, ensure_ascii=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 @dataclass
@@ -65,16 +86,11 @@ class Settings:
         path = path or config_path()
         if not path.exists():
             return cls()
-        return cls(**json.loads(path.read_text())).validate()
+        return cls(**json.loads(path.read_text(encoding="utf-8"))).validate()
 
     def save(self, path=None):
         self.validate()
-        path = path or config_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temp = path.with_suffix(".tmp")
-        temp.write_text(json.dumps(asdict(self), indent=2, ensure_ascii=False))
-        temp.chmod(0o600)
-        temp.replace(path)
+        write_private_json(path or config_path(), asdict(self))
 
 
 class Trigger:

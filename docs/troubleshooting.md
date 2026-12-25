@@ -20,6 +20,8 @@ Check that `xdg-desktop-portal` and your compositor's backend are running. On KD
 
 If the shortcut session closes or setup times out, open **Shortcuts… → Reconnect shortcuts** after dictation finishes. **Refresh assignments** checks the current system choices. The new Start/Stop and Show Dictation Controls actions are separate from the original dictation action. Manual recording from the tray remains available when a shortcut is not assigned.
 
+If the desktop portal service itself restarts, quit and reopen Whisper Transcriber. Each launch verifies the portal connection before accepting shortcut or keyboard events.
+
 ## No microphone audio or capture failures
 
 Check the default device and levels in KDE's audio panel. Select another microphone in preferences and restart. An audio loss message indicates capture overflow; output may contain gaps. Disconnecting the source during capture may end the recording.
@@ -42,7 +44,7 @@ The first load downloads large weights. Check the connection and available space
 .venv/bin/whisper-transcriber
 ```
 
-Operational logs record state and errors, not normal transcript text. Before sharing logs, check whether error messages contain paths or other local information.
+Transcription and keyboard authorization failures omit raw exception details to protect your vocabulary and permission token. Check GPU memory, the availability of ffmpeg and desktop keyboard permissions as appropriate. Inspect logs for local information before sharing them.
 
 
 ## Dictation overlay is unavailable

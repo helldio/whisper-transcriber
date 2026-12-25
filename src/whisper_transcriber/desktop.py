@@ -1,7 +1,6 @@
-import os
 from pathlib import Path
 import sys
-from .core import APP_ID
+from .core import APP_ID, xdg_home
 
 
 def desktop_entry():
@@ -21,8 +20,8 @@ StartupNotify=false
 
 
 def install_desktop(autostart):
-    data = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "applications"
-    config = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "autostart"
+    data = xdg_home("XDG_DATA_HOME", ".local/share") / "applications"
+    config = xdg_home("XDG_CONFIG_HOME", ".config") / "autostart"
     data.mkdir(parents=True, exist_ok=True)
     (data / f"{APP_ID}.desktop").write_text(desktop_entry())
     target = config / f"{APP_ID}.desktop"

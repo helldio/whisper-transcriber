@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 from dbus_next import MessageType, Variant
-from whisper_transcriber.portal import Shortcuts, IFACE
+from whisper_transcriber.portal import Shortcuts, IFACE, PATH
 
 
 class PortalTests(unittest.IsolatedAsyncioTestCase):
@@ -13,7 +13,11 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
 
         async def call(message):
             events.append(message.member)
-            return SimpleNamespace(message_type=MessageType.METHOD_RETURN)
+            if message.member == 'CreateSession':
+                self.assertEqual(message.destination, ':1.9')
+            if message.member == 'AddMatch':
+                self.assertIn("sender=':1.9'", message.body[0])
+            return SimpleNamespace(message_type=MessageType.METHOD_RETURN, sender=':1.9')
 
         async def request(member, signature, body):
             events.append(member)
@@ -28,16 +32,24 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
             factory.return_value.connect = AsyncMock(return_value=bus)
             await portal.connect()
         self.assertEqual(events, ['Register', 'AddMatch', 'CreateSession', 'BindShortcuts'])
+        self.assertEqual(portal.portal_owner, ':1.9')
+        await portal.call(PATH, IFACE, 'CreateSession')
+        self.assertEqual(events[-1], 'CreateSession')
 
     async def test_response_arriving_before_method_reply_is_not_lost(self):
         portal = Shortcuts('CTRL+ALT+space')
         portal.loop = asyncio.get_running_loop()
         portal.bus = SimpleNamespace(unique_name=':1.42')
+        portal.portal_owner = ':1.9'
 
         async def call(path, interface, member, signature='', body=None):
             token = body[-1]['handle_token'].value
             response_path = f'/org/freedesktop/portal/desktop/request/1_42/{token}'
-            portal.message(SimpleNamespace(message_type=MessageType.SIGNAL,
+            portal.message(SimpleNamespace(message_type=MessageType.SIGNAL, sender=':1.8',
+                interface='org.freedesktop.portal.Request', member='Response',
+                path=response_path, body=[1, {}]))
+            self.assertFalse(portal.responses[response_path].done())
+            portal.message(SimpleNamespace(message_type=MessageType.SIGNAL, sender=':1.9',
                 interface='org.freedesktop.portal.Request', member='Response',
                 path=response_path, body=[0, {'session_handle': Variant('s', '/session')}]))
             return SimpleNamespace(body=[response_path])
@@ -52,9 +64,13 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
         portal.session = '/ours'
         events = []
         portal.activated.connect(lambda: events.append('pressed'))
+        portal.portal_owner = ':1.9'
+        for sender, path in [(':1.8', PATH), (None, PATH), (':1.9', '/other')]:
+            portal.message(SimpleNamespace(message_type=MessageType.SIGNAL, interface=IFACE,
+                sender=sender, member='Activated', path=path, body=['/ours', 'dictate', 0, {}]))
         for session, shortcut in [('/other', 'dictate'), ('/ours', 'other'), ('/ours', 'dictate')]:
             portal.message(SimpleNamespace(message_type=MessageType.SIGNAL, interface=IFACE,
-                member='Activated', path='/portal', body=[session, shortcut, 0, {}]))
+                sender=':1.9', member='Activated', path=PATH, body=[session, shortcut, 0, {}]))
         self.assertEqual(events, ['pressed'])
 
 
@@ -109,7 +125,12 @@ class TextInputTests(unittest.IsolatedAsyncioTestCase):
         portal = TextInput()
         portal.session = '/typing'
         portal.authorized = True
-        portal.message(SimpleNamespace(message_type=MessageType.SIGNAL,
+        portal.portal_owner = ':1.9'
+        portal.message(SimpleNamespace(message_type=MessageType.SIGNAL, sender=':1.8',
+            interface='org.freedesktop.portal.Session', member='Closed',
+            path='/typing', body=[]))
+        self.assertTrue(portal.authorized)
+        portal.message(SimpleNamespace(message_type=MessageType.SIGNAL, sender=':1.9',
             interface='org.freedesktop.portal.Session', member='Closed',
             path='/typing', body=[]))
         self.assertFalse(portal.authorized)
@@ -126,6 +147,16 @@ class TextInputTests(unittest.IsolatedAsyncioTestCase):
         await portal.send_text('Synthetic example')
         self.assertEqual(len(errors), 1)
         self.assertNotIn('Synthetic private text', errors[0])
+
+    async def test_authorization_error_does_not_echo_request_details(self):
+        from whisper_transcriber.portal import TextInput
+        portal = TextInput()
+        errors = []
+        portal.failed.connect(errors.append)
+        await portal.report_operation(AsyncMock(side_effect=RuntimeError('synthetic-token'))())
+        self.assertEqual(len(errors), 1)
+        self.assertNotIn('synthetic-token', errors[0])
+        self.assertIn('keyboard permissions', errors[0])
 
 class ShortcutActionsTests(unittest.IsolatedAsyncioTestCase):
     async def test_all_three_actions_are_bound_and_actual_assignments_reported(self):
@@ -151,9 +182,10 @@ class ShortcutActionsTests(unittest.IsolatedAsyncioTestCase):
         portal.action_activated.connect(activated.append)
         portal.action_deactivated.connect(deactivated.append)
         portal.bindings_changed.connect(assignments.append)
+        portal.portal_owner = ':1.9'
         def send(member, body):
             portal.message(SimpleNamespace(message_type=MessageType.SIGNAL, interface=IFACE,
-                member=member, path='/portal', body=body))
+                sender=':1.9', member=member, path=PATH, body=body))
         for action in ('controls', 'toggle', 'dictate'):
             for _ in range(2):
                 send('Activated', ['/ours', action, 0, {}])

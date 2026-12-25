@@ -115,6 +115,19 @@ class OllamaTests(unittest.TestCase):
                 ]
                 format_transcript("Synthetic example", "local")
 
+    def test_inference_error_does_not_disclose_context(self):
+        engine = Engine(Settings())
+        self.addCleanup(engine.close)
+        engine.model = Mock()
+        engine.model.transcribe.side_effect = ValueError("synthetic-private-detail")
+        errors = []
+        engine.failed.connect(errors.append)
+        with patch.dict(sys.modules, {"torch": Mock(inference_mode=nullcontext), "whisper": Mock()}):
+            engine._transcribe(np.ones(16000, dtype=np.float32), 16000, "", "")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("Transcription failed", errors[0])
+        self.assertNotIn("synthetic-private-detail", errors[0])
+
     def test_failed_formatting_warns_and_delivers_original(self):
         engine = Engine(Settings(ollama_enabled=True, ollama_model="local", ollama_prompt="Keep the original tone."))
         self.addCleanup(engine.close)

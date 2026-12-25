@@ -1,7 +1,10 @@
+import json
+import os
 import tempfile
 from pathlib import Path
 import unittest
-from whisper_transcriber.core import Settings, Trigger
+from unittest.mock import patch
+from whisper_transcriber.core import APP_ID, Settings, Trigger, config_path
 
 
 class TriggerTests(unittest.TestCase):
@@ -48,6 +51,33 @@ class TriggerTests(unittest.TestCase):
 
 
 class SettingsTests(unittest.TestCase):
+    def test_invalid_xdg_config_home_never_uses_the_working_directory(self):
+        for value in ("", "relative"):
+            with self.subTest(value=value), patch.dict(os.environ, {"XDG_CONFIG_HOME": value}):
+                self.assertEqual(config_path(), Path.home() / ".config" / APP_ID / "settings.json")
+
+    def test_settings_are_private_before_the_first_write(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prefs" / "settings.json"
+            dump = json.dump
+            def check_permissions(data, stream, **kwargs):
+                self.assertEqual(os.fstat(stream.fileno()).st_mode & 0o777, 0o600)
+                return dump(data, stream, **kwargs)
+            with patch("whisper_transcriber.core.json.dump", side_effect=check_permissions) as write:
+                Settings().save(path)
+                write.assert_called_once()
+            self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_failed_save_preserves_previous_preferences_and_cleans_up(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            Settings(language="pt").save(path)
+            with patch("whisper_transcriber.core.os.fsync", side_effect=OSError), self.assertRaises(OSError):
+                Settings(language="es").save(path)
+            self.assertEqual(Settings.load(path).language, "pt")
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
     def test_new_configuration_defaults_to_english(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = Settings.load(Path(directory) / "missing.json")

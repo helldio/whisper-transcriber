@@ -32,6 +32,8 @@ Clipboard output remains an explicit alternative. **Last transcript → Copy tex
 
 In **Preferences → Text delivery**, enable **Format transcript with Ollama** and select an installed model from **Ollama model**. Preferences discovers models at `127.0.0.1:11434` when it opens. Click **Refresh** after starting Ollama or installing a model. You can also type the model name and tag. Use a lightweight text model. Formatting is off by default.
 
+Enable formatting only if you trust the local service on this port. It receives the transcript and formatting instructions when formatting is enabled. The app filters out cloud tags and models marked as remote by that service. To disable cloud features in Ollama itself, set [`OLLAMA_NO_CLOUD=1`](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features) for the Ollama server and restart it.
+
 Click **Edit formatting prompt…** to set your copyediting preferences. The default cleans up punctuation, capitalization, and spacing while preserving the original language, tone, facts, and meaning. The app always instructs Ollama to copyedit dictated commands and questions as text. **Restore default** or an empty editor restores the default preferences. Click **OK**, then **Save** in Preferences. Formatting changes apply to the next recording submitted for transcription.
 
 The formatted result goes to the selected output and **Last transcript**. Paragraph breaks are available in clipboard output and Last transcript. Direct typing sends whitespace as spaces. Review important text because a model can change wording or details.
@@ -89,7 +91,7 @@ The capsule uses the KDE/Wayland overlay layer with keyboard interactivity disab
 | `ollama_model` | empty string | Name and tag of an installed local Ollama model |
 | `ollama_prompt` | Copyediting instructions | System prompt for Ollama transcript formatting |
 
-The file is stored at `$XDG_CONFIG_HOME/io.github.whisper_transcriber/settings.json` (default: `~/.config/io.github.whisper_transcriber/settings.json`). Prefer the graphical dialog. An invalid configuration prevents normal startup and displays an error.
+Preferences are stored at `$XDG_CONFIG_HOME/io.github.whisper_transcriber/settings.json` (default `~/.config/io.github.whisper_transcriber/settings.json`). The file includes your vocabulary context and formatting instructions. It is private to your user from the first write. Keep it out of bug reports. Prefer the graphical dialog. An invalid configuration prevents normal startup and displays an error.
 
 
 ## Remembered keyboard authorization
@@ -100,7 +102,7 @@ To make the application ask again, close it and remove this file before relaunch
 
 ## Interface controls
 
-Preferences opens at 960 × 680 with two columns: Recognition and Recording on the left, Text delivery and Startup and tray on the right. Smaller windows keep the fields scrollable and Save/Cancel visible. Login startup is a reversible checkbox; text delivery offers both direct typing and clipboard output, with guidance for the selected mode. Reopening Preferences preserves saved values, including changes awaiting restart; opening it again while editing preserves the current draft.
+Preferences opens at 960 × 730 with Recognition and Recording on the left and Text delivery and Startup and tray on the right. Smaller windows keep the fields scrollable and Save/Cancel visible. Login startup is a reversible checkbox. Text delivery offers direct typing and clipboard output, with guidance for the selected mode. Reopening Preferences preserves saved values, including changes awaiting restart. Opening it again while editing preserves the current draft.
 
 Right-click the main capsule to open the same actions available from the tray. **Keep controls visible** is a checked toggle: enable it to show and pin the capsule, or disable it to hide idle controls. During recording or processing, disabling it removes the pin but keeps the activity indicator visible until the operation completes. **Hide controls** is available when idle and a tray is available. The recording action reflects readiness and changes to **Stop recording** during capture. Preferences, Shortcuts, Last transcript, and Quit are accessible from this menu. Focus behavior of the new popup still needs manual KDE/Wayland validation; return to the destination field before text delivery.
 

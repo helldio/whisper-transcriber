@@ -14,6 +14,9 @@ done
 if [ ! -x .venv/bin/python ]; then
   uv venv --python 3.12 .venv
 fi
+# The CUDA 12.8 index only carries older setuptools wheels. Install patched
+# versions from PyPI first, respecting the PyTorch 2.11 runtime constraint.
+uv pip install --python .venv/bin/python 'setuptools>=78.1.1,<82' 'filelock>=4.3'
 uv pip install --python .venv/bin/python 'torch>=2.7,<3' --index-url https://download.pytorch.org/whl/cu128
 uv pip install --python .venv/bin/python -e .
 .venv/bin/whisper-transcriber --install-desktop

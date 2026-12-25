@@ -12,3 +12,18 @@ dist/
 .env
 .env.*
 *.log
+# Private preferences, keyboard authorization, and local recordings
+io.github.whisper_transcriber/
+settings.json
+settings.tmp
+keyboard-permission.json
+.keyboard-permission-*
+.settings-*
+*.wav
+*.flac
+*.pcm
+*.ogg
+*.mp3
+*.m4a
+*.pt
+*.safetensors

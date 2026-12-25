@@ -65,8 +65,9 @@ class Engine(QObject):
                     temperature=0, condition_on_previous_text=False, verbose=None,
                     initial_prompt=self.settings.prompt or None)
             text = output["text"].strip()
-        except Exception as exc:
-            self.failed.emit(f"Transcription failed: {exc}")
+        except Exception:
+            # Inference exceptions can include prompt text or decoded tokens.
+            self.failed.emit("Transcription failed. Check available memory and ffmpeg, then try a shorter recording.")
             return
         if text and ollama_model:
             self.formatting.emit()
